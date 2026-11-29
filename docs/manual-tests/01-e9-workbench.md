@@ -15,7 +15,7 @@ série par lui-même.
    ZIP ne sont nécessaires. Redémarre FreeCAD si le gestionnaire le demande.
    Pour reprendre une version déjà installée, utilise *Outils → Addon manager
    → Mise à jour*, puis redémarre FreeCAD. Si le bouton *Mise à jour*
-   n'apparaît pas (version antérieure à `0.0.5` installée),
+   n'apparaît pas (version antérieure à `0.0.6` installée),
    désinstalle **CNC Control** puis réinstalle-le depuis le même dépôt
    personnalisé : cela ne touche pas tes documents FreeCAD.
 2. Sélectionne **CNC Control** dans le sélecteur d’ateliers. Résultat attendu :
@@ -36,9 +36,12 @@ série par lui-même.
    l’ascenseur permet d’atteindre tous les boutons.
 5. Fais glisser le panneau au milieu de l’écran, loin des bords : il doit
    devenir une fenêtre flottante que tu peux redimensionner. Remets-le ensuite
-   dans la fenêtre principale. Résultat attendu : le fond du panneau garde le
-   thème de FreeCAD (pas de fond blanc), y compris lorsqu’il est mis en
-   onglet avec l’arbre du modèle.
+   dans la fenêtre principale. Puis place-le en onglet avec **Model** (l’arbre
+   du modèle), rends ce groupe flottant et reviens à l’état ancré. Résultat
+   attendu : dans les quatre positions, le fond du panneau **CNC Control** et
+   celui de l’arbre du modèle gardent le thème FreeCAD (pas de fond blanc).
+   Si un fond blanc apparaît, précise s’il est derrière les onglets, dans
+   l’arbre ou dans le contenu du panneau.
 6. Ferme le panneau, puis change d’atelier et reviens à **CNC Control**.
    Résultat attendu : un seul panneau est créé et l’état du lien reste
    `disconnected`.

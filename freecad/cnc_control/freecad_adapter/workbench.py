@@ -5,6 +5,7 @@ stay independent of FreeCAD. When FreeCAD is absent (tests), the workbench
 base class falls back to ``object`` so lifecycle code can still be tested.
 """
 
+import re
 from pathlib import Path
 
 from freecad.cnc_control.freecad_adapter.cam import post_process_selected_job
@@ -21,6 +22,18 @@ except ImportError:  # pragma: no cover - outside FreeCAD
 
 _WorkbenchBase = _FreeCADGui.Workbench if _FreeCADGui is not None else object
 _ICON = Path(__file__).resolve().parents[1] / "resources" / "icons" / "CNCControl.svg"
+_DOCK_BACKGROUND = re.compile(
+    r"(?:^|[\s,])QDockWidget\s*\{[^}]*?background-color:\s*([^;]+);", re.MULTILINE
+)
+
+
+def dock_background_color() -> str | None:
+    """Read the resolved QDockWidget background from FreeCAD's application QSS."""
+    app = QtWidgets.QApplication.instance()
+    if app is None:
+        return None
+    match = _DOCK_BACKGROUND.search(app.styleSheet())
+    return match.group(1).strip() if match else None
 
 
 class CncControlWorkbench(_WorkbenchBase):
@@ -53,6 +66,39 @@ class CncControlWorkbench(_WorkbenchBase):
         _FreeCADGui.addCommand(command_name(), SendJobCommand(lambda: self))
         self._command_registered = True
 
+    def _floating_container(self):
+        """Return the top-level widget Qt creates when a dock is floated."""
+        if self._dock is None:
+            return None
+        if self._dock.isWindow():
+            return self._dock
+        parent = self._dock.parentWidget()
+        main_window = self._host.main_window()
+        if parent is not None and parent.isWindow() and parent is not main_window:
+            return parent
+        return None
+
+    def _on_top_level_changed(self, floating: bool) -> None:
+        """Keep host colours when the dock is docked or floated."""
+        palette = self._host.main_window().palette()
+        self._dock.setPalette(palette)
+        self._panel.setPalette(palette)
+        if not floating:
+            return
+        container = self._floating_container()
+        if container is None:
+            return
+        # Qt does not propagate palettes into a newly created top-level window.
+        container.setAttribute(QtCore.Qt.WA_WindowPropagation, True)
+        color = dock_background_color()
+        if color is None:
+            return
+        if not container.objectName():
+            container.setObjectName("CncControlFloatingDock")
+        container.setStyleSheet(
+            f"QWidget#{container.objectName()} {{ background-color: {color}; }}"
+        )
+
     def Initialize(self) -> None:
         """Create the bridge, panel, dock and command once."""
         if self._dock is not None:
@@ -74,12 +120,8 @@ class CncControlWorkbench(_WorkbenchBase):
         self._dock.setMinimumSize(200, 120)
         palette = self._host.main_window().palette()
         self._dock.setPalette(palette)
-        self._panel.apply_host_palette(palette)
-        self._dock.topLevelChanged.connect(
-            lambda _floating: self._panel.apply_host_palette(
-                self._host.main_window().palette()
-            )
-        )
+        self._panel.setPalette(palette)
+        self._dock.topLevelChanged.connect(self._on_top_level_changed)
         self._register_commands()
         if hasattr(self, "appendToolbar"):  # pragma: no cover - FreeCAD only
             self.appendToolbar("CNC", [command_name()])

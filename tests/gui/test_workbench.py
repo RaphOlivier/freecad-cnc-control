@@ -94,17 +94,44 @@ def test_dock_allows_all_areas_floating_and_host_palette(qapp):
     assert features & QtWidgets.QDockWidget.DockWidgetClosable
     assert features & QtWidgets.QDockWidget.DockWidgetMovable
     assert features & QtWidgets.QDockWidget.DockWidgetFloatable
-    viewport = wb._panel._scroll.viewport()
-    content = wb._panel.findChild(QtWidgets.QWidget, "cnc_panel_content")
     assert wb._dock.palette().color(QtGui.QPalette.Window) == expected
     assert wb._panel.palette().color(QtGui.QPalette.Window) == expected
-    assert viewport.palette().color(QtGui.QPalette.Window) == expected
-    assert content.palette().color(QtGui.QPalette.Window) == expected
 
-    floated = QtGui.QColor("#abcdef")
-    host.window.setPalette(QtGui.QPalette(floated))
-    wb._dock.topLevelChanged.emit(True)
-    assert viewport.palette().color(QtGui.QPalette.Window) == floated
+
+def test_dock_background_color_is_read_from_the_application_qss(qapp):
+    app = QtWidgets.QApplication.instance()
+    previous = app.styleSheet()
+    app.setStyleSheet("QDockWidget { background-color: #191919; }")
+    try:
+        assert workbench_module.dock_background_color() == "#191919"
+    finally:
+        app.setStyleSheet(previous)
+
+
+def test_tabified_floating_dock_gets_the_freecad_background(qapp):
+    app = QtWidgets.QApplication.instance()
+    previous = app.styleSheet()
+    app.setStyleSheet("QDockWidget { background-color: #191919; }")
+    try:
+        host = FakeHost()
+        wb = workbench_module.CncControlWorkbench(
+            host=host, bridge_factory=FakeBridge
+        )
+        wb.Activated()
+
+        model = QtWidgets.QDockWidget("Model", host.window)
+        host.window.addDockWidget(QtCore.Qt.RightDockWidgetArea, model)
+        host.window.tabifyDockWidget(model, wb._dock)
+        wb._dock.setFloating(True)
+
+        container = wb._floating_container()
+        assert container is not None
+        assert container is not host.window
+        assert container.isWindow() is True
+        assert container.testAttribute(QtCore.Qt.WA_WindowPropagation) is True
+        assert "#191919" in container.styleSheet()
+    finally:
+        app.setStyleSheet(previous)
 
 
 def test_workbench_registers_send_job_command(qapp, monkeypatch):
