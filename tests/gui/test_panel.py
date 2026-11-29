@@ -2,6 +2,7 @@
 
 from freecad.cnc_control.core.cam_post import PostResult
 from freecad.cnc_control.freecad_adapter.qt import QtCore, QtGui, QtWidgets
+from freecad.cnc_control.gui.icons import icon_path
 from freecad.cnc_control.gui.panel import CncControlPanel
 
 
@@ -439,6 +440,75 @@ def test_load_gcode_file_uses_the_exported_lines_without_post_processing(
     assert bridge.submitted == [
         {"cmd": "preflight", "params": {"lines": expected}}
     ]
+
+
+def test_every_action_button_has_a_shipped_svg_icon(qapp):
+    panel, _bridge = make_panel(qapp)
+    expected = {
+        panel.detect_ports_button: "detect_ports",
+        panel.connect_button: "connect",
+        panel.disconnect_button: "disconnect",
+        panel.fake_grbl_button: "fake_grbl",
+        panel.hold_button: "hold",
+        panel.resume_button: "resume",
+        panel.reset_button: "reset",
+        panel.jog_cancel_button: "jog_cancel",
+        panel.send_job_button: "send_job",
+        panel.load_file_button: "load_file",
+        panel.rerun_button: "rerun",
+    }
+    expected.update(
+        {button: "feed" for key, button in panel.override_buttons.items()
+         if key.startswith("feed_")}
+    )
+    expected.update(
+        {button: "rapid" for key, button in panel.override_buttons.items()
+         if key.startswith("rapid_")}
+    )
+    expected.update(
+        {button: "spindle" for key, button in panel.override_buttons.items()
+         if key.startswith("spindle_")}
+    )
+    for (axis, sign), button in panel.jog_buttons.items():
+        expected[button] = f"jog_{axis.lower()}_{'minus' if sign < 0 else 'plus'}"
+
+    for button, name in expected.items():
+        assert button.property("cncIcon") == name
+        assert icon_path(name).is_file()
+
+
+def test_rerun_button_is_disabled_until_a_program_is_loaded(qapp):
+    panel, bridge = make_panel(qapp)
+
+    assert panel.rerun_button.isEnabled() is False
+    panel.rerun_button.click()  # a disabled button emits nothing
+    panel.rerun_program()  # the guard also holds for a direct call
+    assert bridge.submitted == []
+    assert "No program loaded to re-run" in panel.log_list.item(0).text()
+
+
+def test_rerun_uses_the_loaded_lines_with_a_new_confirmation_and_preflight(qapp):
+    dialogs = FakeDialogs()
+    panel, bridge, result = make_job_panel(qapp, dialogs)
+    panel.send_job()
+    panel.on_event(
+        {"event": "stream_done", "sent": 3, "acked": 3, "completed": True}
+    )
+    assert panel.rerun_button.isEnabled() is True
+
+    panel.rerun_button.click()
+
+    assert dialogs.confirmed == [result, result]
+    assert bridge.submitted == [
+        {"cmd": "preflight", "params": {"lines": result.lines}},
+        {"cmd": "preflight", "params": {"lines": result.lines}},
+    ]
+    assert panel.code_view.toPlainText().splitlines() == result.lines
+    assert panel.time_bar.value() == 0
+    assert any(
+        "Re-running 3 loaded line(s)" in panel.log_list.item(i).text()
+        for i in range(panel.log_list.count())
+    )
 
 
 def test_send_job_requests_preflight_only_after_confirmation(qapp):

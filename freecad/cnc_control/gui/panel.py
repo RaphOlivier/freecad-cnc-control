@@ -14,6 +14,7 @@ from freecad.cnc_control.core.transport import list_serial_ports
 from freecad.cnc_control.freecad_adapter.host import translate
 from freecad.cnc_control.freecad_adapter.qt import QtCore, QtGui, QtWidgets
 from freecad.cnc_control.gui.dialogs import JobDialogs
+from freecad.cnc_control.gui.icons import set_button_icon
 
 _CONTEXT = "CncControl"
 _IDLE_STATUS_INTERVAL_MS = 500
@@ -61,6 +62,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self._overlay = overlay
         self._port_lister = port_lister or list_serial_ports
         self._job_lines: list[str] | None = None
+        self._last_result: PostResult | None = None
         self._estimate: JobEstimate | None = None
         self._streaming = False
         self._live_clock = JobClock()
@@ -86,6 +88,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self._jog_sign = 1
         self.setMinimumSize(200, 120)
         self._build_ui()
+        self._apply_icons()
         self._connect_signals()
         self._on_transport_changed()
 
@@ -229,6 +232,12 @@ class CncControlPanel(QtWidgets.QWidget):
         job_actions.addWidget(self.send_job_button)
         job_actions.addWidget(self.load_file_button)
         job_layout.addLayout(job_actions)
+        self.rerun_button = QtWidgets.QPushButton(
+            _text("Re-run loaded program"), job
+        )
+        self.rerun_button.setObjectName("rerun_button")
+        self.rerun_button.setEnabled(False)
+        job_layout.addWidget(self.rerun_button)
         self.job_summary = QtWidgets.QLabel(_text("No job loaded"), job)
         self.job_summary.setObjectName("job_summary")
         job_layout.addWidget(self.job_summary)
@@ -267,6 +276,37 @@ class CncControlPanel(QtWidgets.QWidget):
         layout.addWidget(self.log_list)
         self._on_transport_changed()
 
+    def _apply_icons(self) -> None:
+        """Give every action button a small, consistent pictogram."""
+        main_icons = {
+            self.detect_ports_button: ("detect_ports", "Detect serial ports"),
+            self.connect_button: ("connect", "Open the selected transport"),
+            self.disconnect_button: ("disconnect", "Close the link"),
+            self.fake_grbl_button: ("fake_grbl", "Connect to the local fake GRBL"),
+            self.hold_button: ("hold", "Feed hold"),
+            self.resume_button: ("resume", "Resume after a hold"),
+            self.reset_button: ("reset", "Soft reset: clears the GRBL buffers"),
+            self.jog_cancel_button: ("jog_cancel", "Cancel the active jog"),
+            self.send_job_button: ("send_job", "Export the selected CAM Job"),
+            self.load_file_button: ("load_file", "Load an exported G-code file"),
+            self.rerun_button: ("rerun", "Re-run the loaded program with a new check"),
+        }
+        for button, (name, tip) in main_icons.items():
+            set_button_icon(button, name)
+            button.setToolTip(_text(tip))
+        for (axis, sign), button in self.jog_buttons.items():
+            direction = "minus" if sign < 0 else "plus"
+            set_button_icon(button, f"jog_{axis.lower()}_{direction}", size=14)
+            button.setToolTip(
+                _text("Jog {axis} {sign}").format(
+                    axis=axis, sign="-" if sign < 0 else "+"
+                )
+            )
+        for command, button in self.override_buttons.items():
+            group = command.split("_", 1)[0]
+            set_button_icon(button, group, size=12)
+            button.setToolTip(_text(command.replace("_", " ")))
+
     def _connect_signals(self) -> None:
         self.transport_combo.currentIndexChanged.connect(self._on_transport_changed)
         self.detect_ports_button.clicked.connect(self.detect_ports)
@@ -278,6 +318,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self.disconnect_button.clicked.connect(self.disconnect)
         self.send_job_button.clicked.connect(self.send_job)
         self.load_file_button.clicked.connect(self.load_gcode_file)
+        self.rerun_button.clicked.connect(self.rerun_program)
         for command, button in self.override_buttons.items():
             button.clicked.connect(
                 lambda _checked=False, command=command: self._bridge.realtime(command)
@@ -411,8 +452,28 @@ class CncControlPanel(QtWidgets.QWidget):
         )
         self._load_program(result)
 
+    def rerun_program(self) -> None:
+        """Re-send the exact program already loaded, with the same safety gates.
+
+        Nothing is re-exported and no movement is implied by this click alone:
+        the operator still confirms the job, preflight runs again and the
+        usual check-mode choice is offered. The worker clears its approval
+        after each stream, so a fresh preflight is required anyway.
+        """
+        if self._last_result is None or not self._last_result.lines:
+            self._log(_text("No program loaded to re-run"))
+            return
+        self._log(
+            _text("Re-running {lines} loaded line(s)").format(
+                lines=len(self._last_result.lines)
+            )
+        )
+        self._load_program(self._last_result)
+
     def _load_program(self, result: PostResult) -> None:
         """Show a program and keep the explicit confirmation/preflight gates."""
+        self._last_result = result
+        self.rerun_button.setEnabled(True)
         self._job_lines = list(result.lines)
         self._estimate = estimate_program(self._job_lines)
         self._total_time = self._estimate.total_seconds

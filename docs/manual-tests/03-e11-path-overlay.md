@@ -6,21 +6,22 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
 
 ## Préparation
 
-1. Ferme FreeCAD. Le script ci-dessous remplace les fichiers installés et
-   conserve une sauvegarde hors du dossier `Mod` :
+1. Dans l’Addon manager, clique sur *Mise à jour* pour le dépôt personnalisé
+   `https://github.com/RaphOlivier/freecad-cnc-control`, branche `main` (pas de
+   release, tag ou ZIP), puis redémarre FreeCAD. Le propriétaire a confirmé le
+   2026-11-29 que ce bouton apparaît et fonctionne, ce qui corrige l’analyse
+   initiale (E10-03/E12-06). Si le panneau reste figé, ferme FreeCAD et lance
+   le script ci-dessous, puis, en dernier recours, désinstalle/réinstalle depuis
+   le même dépôt :
 
    ```sh
    bash tools/update_installed_addon.sh
    ```
 
-   Sur l’installation snap du propriétaire, le panneau est resté figé sur
-   l’ancien code après ce script, alors que les fichiers sur le disque étaient
-   bien à jour. La méthode qui a fonctionné est la désinstallation puis la
-   réinstallation depuis le même dépôt personnalisé (sans release, tag ou ZIP),
-   suivie d’un redémarrage complet de FreeCAD. Le bouton *Mise à jour* de
-   l’Addon manager n’apparaît pas pour un dépôt personnalisé sans git
-   (voir E10-03). Vérifie la version `0.0.14` et la présence des boutons
-   **Connect fake GRBL** et **Load .nc file…** dans le panneau.
+   Vérifie la version `0.0.15` et la présence des boutons **Connect fake GRBL**,
+   **Load .nc file…** et **Re-run loaded program** dans le panneau. Chaque bouton
+   porte désormais une icône ; les axes X/Y/Z du jog sont colorés en rouge/vert/
+   bleu comme sur les senders classiques.
 
 2. Crée une pièce très simple (par exemple un carré de 40 × 40 mm) avec un Job
    CAM à une seule opération peu profonde, comme en procédure 02. Garde une vue
@@ -135,18 +136,31 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
     indique `Source: file`, et la même chaîne confirmation → preflight → mode
     vérification/exécution s’applique. Aucune réécriture CAM n’est effectuée.
 
-11. Arrête le faux GRBL avec **Ctrl+C**. Ne sauvegarde rien : le but est aussi
-   de vérifier que l’add-on n’a ajouté aucun objet au document.
+11. Re-lancement du programme chargé : après un job terminé, une annulation ou
+    un reset, clique sur **Re-run loaded program**. Résultat attendu : le bouton
+    était désactivé avant le premier chargement, puis reste actif ; les lignes
+    affichées dans **Program** sont exactement les mêmes, sans ré-export ni
+    nouvelle lecture de fichier. La confirmation, le preflight et le choix du
+    mode vérification sont redemandés : le journal contient
+    `Re-running N loaded line(s)` puis une nouvelle ligne `Preflight:`. Si le
+    Job CAM a été modifié entre-temps, utilise **Send exported CAM Job** pour
+    récupérer sa nouvelle exportation. Vérifie aussi que les icônes des boutons
+    de connexion, temps réel, overrides, jog et job sont visibles et que leurs
+    infobulles fonctionnent.
+
+12. Arrête le faux GRBL avec **Ctrl+C**. Ne sauvegarde rien : le but est aussi
+    de vérifier que l’add-on n’a ajouté aucun objet au document.
 
 ## Compte rendu
 
 Rapporte à l’agent : version de FreeCAD, système d’exploitation, version
-`0.0.14`, nombre de lignes `N`, références d’outils et temps CAM affichés,
+`0.0.15`, nombre de lignes `N`, références d’outils et temps CAM affichés,
 présence et couleurs du tracé, progression du compteur, comportement du
 marqueur, surlignage de la ligne active, valeurs des paramètres actifs,
 durée estimée `T` / durée réelle / durée de la simulation CAM, comportement
 de Hold/Resume/Reset/Jog cancel, valeurs d’overrides affichées, résultat du
-chargement du `.nc` exporté, présence ou non d’objets supplémentaires
+chargement du `.nc` exporté, résultat du re-lancement, visibilité des icônes
+et infobulles, présence ou non d’objets supplémentaires
 dans l’arbre, et toute traceback Python dans la vue Rapport. Le tracé est dessiné dans les
 coordonnées programme du G-code : il suppose que le zéro de la pièce
 correspond à l’origine du document FreeCAD. Signale tout décalage visible.
