@@ -88,7 +88,36 @@ def test_realtime_bytes_are_not_delayed(monkeypatch):
     assert "MPos:" in conn.sent[1].decode()
 
 
-def test_cli_exposes_delay_option():
+def test_feed_clock_uses_distance_and_modal_feed(monkeypatch):
+    tool = load_tool()
+    clock = tool.FeedClock(minimum=0.0)
+    sleeps: list[float] = []
+    monkeypatch.setattr(tool.time, "sleep", sleeps.append)
+    fake = FakeGrbl()
+    conn = Recorder(fake)
+
+    tool.handle_data(
+        fake,
+        conn,
+        b"G21\nG1 X10 F600\nG1 X10\nG0 Z10\n",
+        clock=clock,
+    )
+
+    assert sleeps == [0.0, 1.0, 0.0, 0.2]
+    assert conn.sent == [b"ok\r\n"] * 4
+
+
+def test_feed_clock_converts_inches_and_applies_a_floor():
+    tool = load_tool()
+    clock = tool.FeedClock(minimum=0.01)
+
+    assert clock.seconds_for(b"G20\n") == 0.01
+    # 1 inch at 60 inch/min is one second, with a 10 ms floor.
+    assert clock.seconds_for(b"G1 X1 F60\n") == 1.0
+    assert clock.seconds_for(b"G1 F60\n") == 0.01  # no axis word, no motion
+
+
+def test_cli_exposes_feed_clock_options():
     result = subprocess.run(
         [sys.executable, str(SCRIPT), "--help"],
         capture_output=True,
@@ -98,3 +127,5 @@ def test_cli_exposes_delay_option():
     )
 
     assert "--delay" in result.stdout
+    assert "--feed-clock" in result.stdout
+    assert "--rapid" in result.stdout

@@ -24,15 +24,18 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
 3. Depuis la racine du dépôt, lance le faux GRBL sur une boucle locale :
 
    ```sh
-   python tools/fake_grbl_socket.py --port 23232 --delay 0.05
+   python tools/fake_grbl_socket.py --port 23232 --feed-clock --delay 0.01
    ```
 
-   Le délai de 0,05 s entre chaque ligne du faux contrôleur rend
-   l’avancement visible à l’œil nu : le mouvement simulé et les acquittements
-   avancent ensemble, comme le marqueur. Sans lui, toutes les lignes sont
-   traitées en quelques millisecondes et le tracé paraît passer directement
-   du gris au vert : ce n’est pas un défaut de l’add-on. Ce réglage ne
-   concerne que cet outil de test, jamais une machine réelle.
+   Avec `--feed-clock`, le faux contrôleur respecte les avances `F` du
+   G-code et les distances entre points : la durée du job se rapproche de la
+   simulation CAM. Les déplacements rapides `G0` utilisent 3000 mm/min
+   (modifiable avec `--rapid`), et les arcs sont approximés par leur corde.
+   `--delay 0.01` sert de plancher pour que chaque ligne reste visible.
+   Sans réglage, toutes les lignes sont traitées en quelques millisecondes et
+   le tracé paraît passer directement du gris au vert : ce n’est pas un défaut
+   de l’add-on. Ces réglages ne concernent que cet outil de test, jamais une
+   machine réelle.
 
    Laisse cette fenêtre ouverte. Dans le panneau **CNC Control**, choisis
    **Socket**, saisis `127.0.0.1` et `23232`, puis clique sur **Connexion**.
@@ -56,9 +59,9 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    vérification pour le lancement réel. Résultat attendu : une portion vert
    clair du trajet apparaît progressivement, dans l’ordre des lignes envoyées,
    et finit par recouvrir tout le tracé gris quand le stream se termine. Le
-   compteur affiche le nombre de lignes acquittées sur `N`. Avec le délai de
-   l’étape 3, l’avancement doit durer plusieurs secondes ; si le tracé passe
-   encore d’un seul coup du gris au vert, note le nombre de lignes `N`.
+   compteur affiche le nombre de lignes acquittées sur `N`. Avec l’horloge
+   de l’étape 3, l’avancement suit les avances du G-code ; compare la durée
+   avec la simulation CAM et note l’écart s’il reste important.
 
 7. Pendant l’envoi, observe le marqueur rouge dans la vue 3D. Il doit suivre la
    position de travail rapportée par le faux GRBL, environ dix fois par
