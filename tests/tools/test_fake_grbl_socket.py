@@ -1,6 +1,7 @@
 """Offline tests for the fake GRBL socket tool (no socket is opened)."""
 
 import importlib.util
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +16,8 @@ def load_tool():
     """Load the script as a module without opening a listening socket."""
     spec = importlib.util.spec_from_file_location("fake_grbl_socket_tool", SCRIPT)
     module = importlib.util.module_from_spec(spec)
+    # Dataclasses resolve annotations through sys.modules; register first.
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -103,7 +106,9 @@ def test_feed_clock_uses_distance_and_modal_feed(monkeypatch):
         clock=clock,
     )
 
-    assert sleeps == [0.0, 1.0, 0.0, 0.2]
+    # 10 mm at 600 mm/min is 1 s (50 samples); 10 mm rapid is 0.2 s (10).
+    assert sleeps == [0.0] + [0.02] * 50 + [0.0] + [0.02] * 10
+    assert abs(sum(sleeps) - 1.2) < 1e-9
     assert conn.sent == [b"ok\r\n"] * 4
 
 
@@ -115,6 +120,41 @@ def test_feed_clock_converts_inches_and_applies_a_floor():
     # 1 inch at 60 inch/min is one second, with a 10 ms floor.
     assert clock.seconds_for(b"G1 X1 F60\n") == 1.0
     assert clock.seconds_for(b"G1 F60\n") == 0.01  # no axis word, no motion
+
+
+def test_feed_clock_sends_interpolated_positions(monkeypatch):
+    tool = load_tool()
+    clock = tool.FeedClock(minimum=0.0)
+    sleeps: list[float] = []
+    statuses: list[str] = []
+    monkeypatch.setattr(tool.time, "sleep", sleeps.append)
+    fake = FakeGrbl()
+    conn = Recorder(fake)
+
+    tool.handle_data(
+        fake, conn, b"G1 X10 F600\n", clock=clock, poll=lambda: statuses.append(fake._status())
+    )
+
+    assert len(sleeps) == 50
+    assert all("MPos:" in status for status in statuses)
+    assert any("MPos:5.000," in status for status in statuses)
+    assert conn.sent == [b"ok\r\n"]  # the ack still marks the end of the move
+
+
+def test_poll_realtime_answers_status_during_a_paced_move():
+    tool = load_tool()
+    fake = FakeGrbl()
+    server, client = socket.socketpair()
+    pending = bytearray()
+    try:
+        client.sendall(b"?G1 X1\n")
+        tool.poll_realtime(server, fake, pending)
+
+        assert client.recv(4096).decode().startswith("<Idle|MPos:0.000")
+        assert bytes(pending) == b"G1 X1\n"
+    finally:
+        server.close()
+        client.close()
 
 
 def test_cli_exposes_feed_clock_options():

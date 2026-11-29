@@ -13,7 +13,7 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    ```
 
    Confirme la mise à jour, puis redémarre FreeCAD. Vérifie que la version
-   installée est bien `0.0.11`. Le bouton *Mise à jour* de l’Addon manager
+   installée est bien `0.0.12`. Le bouton *Mise à jour* de l’Addon manager
    n’apparaît pas pour un dépôt personnalisé sans git (voir E10-03) ; la
    solution de repli reste désinstaller/réinstaller depuis le même dépôt.
 
@@ -29,16 +29,20 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
 
    Avec `--feed-clock`, le faux contrôleur respecte les avances `F` du
    G-code et les distances entre points : la durée du job se rapproche de la
-   simulation CAM. Les déplacements rapides `G0` utilisent 3000 mm/min
-   (modifiable avec `--rapid`), et les arcs sont approximés par leur corde.
+   simulation CAM. Chaque mouvement est échantillonné 50 fois par seconde :
+   les requêtes de position reçoivent des positions intermédiaires, tandis
+   que l’acquittement de la ligne n’est envoyé qu’à la fin du mouvement. Les
+   déplacements rapides `G0` utilisent 3000 mm/min (modifiable avec
+   `--rapid`), et les arcs sont approximés par leur corde.
    `--delay 0.01` sert de plancher pour que chaque ligne reste visible.
    Sans réglage, toutes les lignes sont traitées en quelques millisecondes et
    le tracé paraît passer directement du gris au vert : ce n’est pas un défaut
    de l’add-on. Ces réglages ne concernent que cet outil de test, jamais une
    machine réelle.
 
-   Laisse cette fenêtre ouverte. Dans le panneau **CNC Control**, choisis
-   **Socket**, saisis `127.0.0.1` et `23232`, puis clique sur **Connexion**.
+   Laisse cette fenêtre ouverte. Dans le panneau **CNC Control**, clique sur
+   **Connect fake GRBL** : le transport Socket, l’hôte `127.0.0.1` et le port
+   `23232` sont choisis automatiquement et la connexion est demandée.
    Aucun mouvement n’est lancé à la connexion.
 
 ## Tracé et progression
@@ -59,13 +63,16 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    vérification pour le lancement réel. Résultat attendu : une portion vert
    clair du trajet apparaît progressivement, dans l’ordre des lignes envoyées,
    et finit par recouvrir tout le tracé gris quand le stream se termine. Le
-   compteur affiche le nombre de lignes acquittées sur `N`. Avec l’horloge
-   de l’étape 3, l’avancement suit les avances du G-code ; compare la durée
-   avec la simulation CAM et note l’écart s’il reste important.
+   compteur affiche le nombre de lignes acquittées sur `N`. Le libellé
+   **Current line** affiche la ligne envoyée pendant qu’elle s’exécute, en
+   même temps que le marqueur se déplace. Avec l’horloge de l’étape 3,
+   l’avancement suit les avances du G-code ; compare la durée avec la
+   simulation CAM et note l’écart s’il reste important.
 
 7. Pendant l’envoi, observe le marqueur rouge dans la vue 3D. Il doit suivre la
-   position de travail rapportée par le faux GRBL, environ dix fois par
-   seconde pendant le stream, puis se cacher après **Déconnexion**. Le tracé
+   position de travail rapportée par le faux GRBL, environ quarante fois par
+   seconde pendant le stream, avec un mouvement fluide le long de la ligne
+   affichée dans **Current line**. Il se cache après **Déconnexion**. Le tracé
    lui-même reste affiché jusqu’au prochain job.
 
 8. Ferme le document, crée un nouveau document et ouvre une vue 3D. Résultat
@@ -78,7 +85,7 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
 ## Compte rendu
 
 Rapporte à l’agent : version de FreeCAD, système d’exploitation, version
-`0.0.11`, nombre de lignes `N`, présence et couleurs du tracé, progression du
+`0.0.12`, nombre de lignes `N`, présence et couleurs du tracé, progression du
 compteur, comportement du marqueur, présence ou non d’objets supplémentaires
 dans l’arbre, et toute
 traceback Python dans la vue Rapport. Le tracé est dessiné dans les

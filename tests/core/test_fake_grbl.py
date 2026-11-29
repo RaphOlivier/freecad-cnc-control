@@ -30,6 +30,18 @@ def test_banner_and_motion_conversation():
         stop.set()
 
 
+def test_set_machine_position_reports_an_intermediate_point():
+    fake, client, stop = make_conversation()
+    try:
+        assert client.read_line() == "Grbl 1.1h ['$' for help]"
+        fake.set_machine_position((1.25, 2.5, 0.0), state="Run")
+        client.write(b"?")
+        status = client.read_line()
+        assert status.startswith("<Run|MPos:1.250,2.500,0.000|")
+    finally:
+        stop.set()
+
+
 def test_feed_hold_and_resume():
     _fake, client, stop = make_conversation()
     try:

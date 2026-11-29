@@ -71,6 +71,16 @@ class FakeGrbl:
         """Stop acknowledging motion lines while still serving $$ and status."""
         self._silence_motion = True
 
+    def set_machine_position(self, position, state: str | None = None) -> None:
+        """Move the reported position without acknowledging a G-code line.
+
+        Used by the socket pacing tool to expose interpolated positions while
+        a feed-paced move is in progress.
+        """
+        self._mpos = tuple(position)
+        if state is not None:
+            self._state = state
+
     # ----- protocol --------------------------------------------------------
     @property
     def banner(self) -> bytes:

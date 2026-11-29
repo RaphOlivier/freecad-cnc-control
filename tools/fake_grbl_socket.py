@@ -11,20 +11,33 @@ from __future__ import annotations
 import argparse
 import math
 import re
+import select
 import socket
 import sys
 import time
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 if __package__ in (None, ""):  # direct invocation from the repository root
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from freecad.cnc_control.testing.fake_grbl import FakeGrbl
+from freecad.cnc_control.testing.fake_grbl import REALTIME_BYTES, FakeGrbl
 
 _AXIS_RE = re.compile(r"([XYZ])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))", re.IGNORECASE)
 _FEED_RE = re.compile(r"\bF\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))", re.IGNORECASE)
 _MOTION_RE = re.compile(r"^G\s*([013])(?![0-9.])", re.IGNORECASE)
 _DEFAULT_RAPID_MM_MIN = 3000.0
+_DEFAULT_SAMPLE_INTERVAL = 0.02  # 50 position updates per simulated second
+
+
+@dataclass(frozen=True)
+class FeedMove:
+    """One interpolated machine move with its simulated duration."""
+
+    start: tuple[float, float, float]
+    end: tuple[float, float, float]
+    duration: float
 
 
 class FeedClock:
@@ -37,17 +50,23 @@ class FeedClock:
     """
 
     def __init__(
-        self, rapid_mm_min: float = _DEFAULT_RAPID_MM_MIN, minimum: float = 0.0
+        self,
+        rapid_mm_min: float = _DEFAULT_RAPID_MM_MIN,
+        minimum: float = 0.0,
+        sample_interval: float = _DEFAULT_SAMPLE_INTERVAL,
     ) -> None:
         self.rapid = rapid_mm_min
         self.minimum = minimum
+        self.sample_interval = sample_interval
         self.position = (0.0, 0.0, 0.0)
         self.feed: float | None = None
         self.units = 1.0
+        self.last_move: FeedMove | None = None
 
     def seconds_for(self, data: bytes) -> float:
-        """Return the simulated seconds to spend before applying ``data``."""
+        """Return the duration of ``data`` and remember any motion to sample."""
         text = data.decode(errors="replace").strip().upper()
+        self.last_move = None
         if "G21" in text:
             self.units = 1.0
         elif "G20" in text:
@@ -62,16 +81,37 @@ class FeedClock:
         }
         if motion is None or not axes:
             return self.minimum
-        target = list(self.position)
+        start = self.position
+        target = list(start)
         for index, letter in enumerate("XYZ"):
             if letter in axes:
                 target[index] = axes[letter]
-        distance = math.dist(self.position, target)
+        distance = math.dist(start, target)
         self.position = tuple(target)
         rate = self.rapid if motion.group(1) == "0" else (self.feed or self.rapid)
         if rate <= 0:
             return self.minimum
-        return max(self.minimum, distance / rate * 60.0)
+        duration = max(self.minimum, distance / rate * 60.0)
+        if duration > 0 and distance > 0:
+            self.last_move = FeedMove(start, self.position, duration)
+        return duration
+
+    def take_move(self) -> FeedMove | None:
+        """Return and clear the motion recorded by the last ``seconds_for``."""
+        move, self.last_move = self.last_move, None
+        return move
+
+    def slices(self, move: FeedMove):
+        """Yield ``(delay, position)`` samples covering one complete move."""
+        count = max(1, math.ceil(move.duration / self.sample_interval))
+        delay = move.duration / count
+        for index in range(1, count + 1):
+            fraction = index / count
+            position = tuple(
+                start + (end - start) * fraction
+                for start, end in zip(move.start, move.end)
+            )
+            yield delay, position
 
 
 def split_requests(data: bytes) -> list[tuple[bytes, bool]]:
@@ -88,14 +128,33 @@ def split_requests(data: bytes) -> list[tuple[bytes, bool]]:
     return requests
 
 
-def handle_data(fake, conn, data: bytes, delay: float = 0.0, clock=None) -> None:
+def poll_realtime(conn, fake, pending: bytearray) -> None:
+    """Answer real-time bytes that arrive while a move is being paced."""
+    ready, _, _ = select.select([conn], [], [], 0)
+    if not ready:
+        return
+    try:
+        data = conn.recv(4096)
+    except (BlockingIOError, OSError):
+        return
+    if not data:
+        return
+    immediate = bytes(byte for byte in data if byte in REALTIME_BYTES)
+    if immediate:
+        out = fake.process(immediate)
+        if out:
+            conn.sendall(out)
+    pending.extend(byte for byte in data if byte not in REALTIME_BYTES)
+
+
+def handle_data(fake, conn, data: bytes, delay: float = 0.0, clock=None,
+                poll=None) -> None:
     """Process one read chunk, applying motion one line at a time if paced.
 
-    Pacing only the outgoing acknowledgements would make the fake controller
-    jump to the end of a whole TCP packet at once: the path would reveal
-    gradually while the status marker stayed at the start, then jumped to the
-    end. Feeding one line at a time keeps reported WPos in sync with progress.
-    A ``FeedClock`` replaces the fixed delay with G-code feed-based timing.
+    With ``--feed-clock`` each move is sampled at 50 Hz: status queries made
+    during the move are answered with interpolated positions, while the line's
+    ``ok`` is still sent only when the move ends. ``poll`` lets the socket
+    server answer those queries without waiting for the next read.
     """
     if delay <= 0 and clock is None:
         out = fake.process(data)
@@ -104,7 +163,21 @@ def handle_data(fake, conn, data: bytes, delay: float = 0.0, clock=None) -> None
         return
     for chunk, is_line in split_requests(data):
         if is_line:
-            time.sleep(clock.seconds_for(chunk) if clock is not None else delay)
+            if clock is None:
+                time.sleep(delay)
+            else:
+                duration = clock.seconds_for(chunk)
+                move = clock.take_move()
+                if move is None:
+                    time.sleep(duration)
+                    if poll is not None:
+                        poll()
+                else:
+                    for step_delay, position in clock.slices(move):
+                        time.sleep(step_delay)
+                        if poll is not None:
+                            poll()
+                        fake.set_machine_position(position, state="Run")
         out = fake.process(chunk)
         if out:
             conn.sendall(out)
@@ -123,12 +196,24 @@ def serve(host: str, port: int, delay: float = 0.0, clock=None) -> None:
             conn, _ = server.accept()
             with conn:
                 fake = FakeGrbl()
+                pending = bytearray()
                 conn.sendall(fake.banner)
                 while True:
-                    data = conn.recv(4096)
-                    if not data:
-                        break
-                    handle_data(fake, conn, data, delay, clock)
+                    if pending:
+                        data = bytes(pending)
+                        pending.clear()
+                    else:
+                        data = conn.recv(4096)
+                        if not data:
+                            break
+                    handle_data(
+                        fake,
+                        conn,
+                        data,
+                        delay,
+                        clock,
+                        poll=partial(poll_realtime, conn, fake, pending),
+                    )
 
 
 def main() -> None:

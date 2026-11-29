@@ -202,6 +202,13 @@ def test_stream_emits_progress_for_each_acked_line():
         assert [event["acked"] for event in progress] == [1, 2, 3]
         assert all(event["total"] == 3 for event in progress)
         assert all(event["check_mode"] is False for event in progress)
+
+        sent = [event for event in session.events if event.get("event") == "stream_line"]
+        assert [(event["line"], event["code"]) for event in sent] == [
+            (1, "G0 X1"),
+            (2, "G0 Y2"),
+            (3, "G0 Z3"),
+        ]
     finally:
         backend.cleanup()
         session.shutdown()

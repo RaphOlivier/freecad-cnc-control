@@ -7,7 +7,9 @@ from freecad.cnc_control.gui.dialogs import JobDialogs
 
 _CONTEXT = "CncControl"
 _IDLE_STATUS_INTERVAL_MS = 500
-_STREAM_STATUS_INTERVAL_MS = 100  # the marker follows status reports, not acks
+_STREAM_STATUS_INTERVAL_MS = 25  # status reports drive the marker, not acks
+_FAKE_GRBL_HOST = "127.0.0.1"
+_FAKE_GRBL_PORT = 23232
 
 
 def _text(source: str) -> str:
@@ -68,10 +70,11 @@ class CncControlPanel(QtWidgets.QWidget):
         self.transport_combo.addItem(_text("Socket"), "socket")
         self.endpoint_label = QtWidgets.QLabel(connection)
         self.endpoint_edit = QtWidgets.QLineEdit(connection)
+        self.endpoint_edit.setText(_FAKE_GRBL_HOST)
         self.port_label = QtWidgets.QLabel(_text("Port"), connection)
         self.port_spin = QtWidgets.QSpinBox(connection)
         self.port_spin.setRange(1, 65535)
-        self.port_spin.setValue(15000)
+        self.port_spin.setValue(_FAKE_GRBL_PORT)
         self.baud_label = QtWidgets.QLabel(_text("Baud rate"), connection)
         self.baud_spin = QtWidgets.QSpinBox(connection)
         self.baud_spin.setRange(1200, 921600)
@@ -84,9 +87,14 @@ class CncControlPanel(QtWidgets.QWidget):
         buttons = QtWidgets.QHBoxLayout()
         self.connect_button = QtWidgets.QPushButton(_text("Connect"), connection)
         self.disconnect_button = QtWidgets.QPushButton(_text("Disconnect"), connection)
+        self.fake_grbl_button = QtWidgets.QPushButton(
+            _text("Connect fake GRBL"), connection
+        )
+        self.fake_grbl_button.setObjectName("fake_grbl_button")
         buttons.addWidget(self.connect_button)
         buttons.addWidget(self.disconnect_button)
         buttons.addWidget(self.detect_ports_button)
+        buttons.addWidget(self.fake_grbl_button)
 
         form.addRow(_text("Transport"), self.transport_combo)
         form.addRow(self.endpoint_label, self.endpoint_edit)
@@ -165,6 +173,9 @@ class CncControlPanel(QtWidgets.QWidget):
         self.progress_value = QtWidgets.QLabel(_text("Progress: -"), job)
         self.progress_value.setObjectName("progress_value")
         job_layout.addWidget(self.progress_value)
+        self.current_line_value = QtWidgets.QLabel(_text("Current line: -"), job)
+        self.current_line_value.setObjectName("current_line_value")
+        job_layout.addWidget(self.current_line_value)
         layout.addWidget(job)
 
         self.log_list = QtWidgets.QListWidget(self)
@@ -179,6 +190,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self.detected_ports_combo.currentIndexChanged.connect(
             self._on_detected_port_selected
         )
+        self.fake_grbl_button.clicked.connect(self.connect_fake_grbl)
         self.connect_button.clicked.connect(self.connect)
         self.disconnect_button.clicked.connect(self.disconnect)
         self.send_job_button.clicked.connect(self.send_job)
@@ -224,6 +236,16 @@ class CncControlPanel(QtWidgets.QWidget):
             self.endpoint_edit.setText(ports[0][0])
         self._log(_text("Detected {count} serial port(s)").format(count=len(ports)))
 
+    def connect_fake_grbl(self) -> None:
+        """Select and connect to the local virtual controller in one click."""
+        for index in range(self.transport_combo.count()):
+            if self.transport_combo.itemData(index) == "socket":
+                self.transport_combo.setCurrentIndex(index)
+                break
+        self.endpoint_edit.setText(_FAKE_GRBL_HOST)
+        self.port_spin.setValue(_FAKE_GRBL_PORT)
+        self.connect()
+
     def connect(self) -> None:
         """Submit a connect command; no transport is opened by the panel."""
         endpoint = self.endpoint_edit.text().strip()
@@ -260,6 +282,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self._job_lines = list(result.lines)
         self.job_summary.setText(", ".join(result.operations) or "-")
         self._set_progress_label(0, len(self._job_lines))
+        self._set_current_line(None)
         if self._overlay is not None:
             try:
                 self._overlay.set_program(self._job_lines)
@@ -338,6 +361,7 @@ class CncControlPanel(QtWidgets.QWidget):
             self._status_timer.stop()
             self.machine_state_value.setText("-")
             self.mpos_value.setText("-")
+            self._set_current_line(None)
             if self._overlay is not None:
                 self._overlay.clear_tool_position()
             self._log(_text("Disconnected"))
@@ -397,6 +421,11 @@ class CncControlPanel(QtWidgets.QWidget):
                     },
                 }
             )
+        elif kind == "stream_line":
+            self._streaming = True
+            if self._status_timer.interval() != _STREAM_STATUS_INTERVAL_MS:
+                self._status_timer.setInterval(_STREAM_STATUS_INTERVAL_MS)
+            self._set_current_line(str(event.get("code", "")))
         elif kind == "stream_progress":
             self._streaming = True
             if self._status_timer.interval() != _STREAM_STATUS_INTERVAL_MS:
@@ -409,6 +438,7 @@ class CncControlPanel(QtWidgets.QWidget):
         elif kind == "stream_done":
             self._streaming = False
             self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
+            self._set_current_line(None)
             self._log(
                 _text("Stream: sent {sent}, acked {acked}, completed {completed}").format(
                     sent=event.get("sent", 0),
@@ -420,6 +450,13 @@ class CncControlPanel(QtWidgets.QWidget):
     def _set_progress_label(self, acked: int, total: int) -> None:
         self.progress_value.setText(
             _text("Progress: {acked}/{total}").format(acked=acked, total=total)
+        )
+
+    def _set_current_line(self, code: str | None) -> None:
+        """Show the line being sent, cleared between jobs."""
+        text = code.strip() if code else "-"
+        self.current_line_value.setText(
+            _text("Current line: {code}").format(code=text)
         )
 
     def _log(self, text: str) -> None:

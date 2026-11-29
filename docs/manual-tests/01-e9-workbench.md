@@ -37,7 +37,7 @@ précise son dossier :
    « Mise à jour d’une installation existante » ci-dessus. Le bouton *Mise à
    jour* de l’Addon manager n'apparaît pas pour un dépôt personnalisé sans git
    (voir E10-03 dans `docs/DECISIONS.md`) ; la solution de repli reste
-   désinstaller/réinstaller depuis le même dépôt. Vérifie la version `0.0.11`
+   désinstaller/réinstaller depuis le même dépôt. Vérifie la version `0.0.12`
    après mise à jour.
 2. Sélectionne **CNC Control** dans le sélecteur d’ateliers. Résultat attendu :
    l’icône et le libellé apparaissent, et un panneau ancré nommé
@@ -46,8 +46,9 @@ précise son dossier :
    champ d’adresse et champs port/baud, boutons Connexion/Déconnexion, état
    du lien, état GRBL, position machine, version GRBL, quatre boutons temps
    réel, six boutons de jog, bouton **Detect ports** qui liste les ports série
-   visibles sans les ouvrir, section **CAM job** avec son compteur de
-   progression et un journal d’événements.
+   visibles sans les ouvrir, bouton **Connect fake GRBL** qui préremplit la
+   connexion socket locale, section **CAM job** avec son compteur de
+   progression, le libellé de ligne en cours et un journal d’événements.
    À ce stade, aucune commande n’est envoyée et aucun port n’est ouvert.
 
 ## Déplacement et ancrage

@@ -543,6 +543,18 @@ class Worker:
                 }
             )
 
+        def report_sent(line: int, code: str) -> None:
+            """Announce the line being executed before its motion completes."""
+            self._emit(
+                {
+                    "event": "stream_line",
+                    "line": line,
+                    "code": code,
+                    "total": len(lines),
+                    "check_mode": check_mode,
+                }
+            )
+
         self._set_state(STREAMING)
         try:
             result_stream = self._connection.stream(
@@ -557,6 +569,7 @@ class Worker:
                 ),
                 on_progress=report_progress,
                 on_status=self._emit_status,
+                on_sent=report_sent,
             )
         except (TimeoutError, ConnectionError) as exc:
             self.emit_error("stream_failed", message=str(exc))

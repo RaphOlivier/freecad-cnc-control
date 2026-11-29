@@ -89,6 +89,31 @@ def test_connect_builds_socket_params(qapp):
     ]
 
 
+def test_fake_grbl_button_connects_to_the_local_socket(qapp):
+    panel, bridge = make_panel(qapp)
+    panel.transport_combo.setCurrentIndex(0)
+    panel.endpoint_edit.setText("unused")
+
+    panel.fake_grbl_button.click()
+
+    assert bridge.submitted == [
+        {
+            "cmd": "connect",
+            "params": {"kind": "socket", "host": "127.0.0.1", "port": 23232},
+        }
+    ]
+
+
+def test_current_line_label_follows_sent_code(qapp):
+    panel, _bridge = make_panel(qapp)
+
+    panel.on_event({"event": "stream_line", "line": 4, "code": "G1 X12 F600"})
+    assert panel.current_line_value.text() == "Current line: G1 X12 F600"
+
+    panel.on_event({"event": "stream_done", "acked": 1, "total": 1})
+    assert panel.current_line_value.text() == "Current line: -"
+
+
 def test_status_event_updates_labels(qapp):
     panel, _bridge = make_panel(qapp)
     panel.on_event({"event": "connected", "version": "1.1h"})
@@ -334,7 +359,7 @@ def test_status_polling_speeds_up_during_a_stream(qapp):
 
     assert panel._status_timer.interval() == 500
     panel.on_event({"event": "stream_progress", "line": 1, "acked": 1, "total": 2})
-    assert panel._status_timer.interval() == 100
+    assert panel._status_timer.interval() == 25
     panel.on_event({"event": "stream_done", "acked": 2, "total": 2})
     assert panel._status_timer.interval() == 500
     panel.on_event({"event": "disconnected"})
@@ -347,7 +372,7 @@ def test_status_queries_use_realtime_bytes_during_a_stream(qapp):
     panel._poll_status()
     assert bridge.submitted[-1] == {"cmd": "status"}
 
-    panel.on_event({"event": "stream_progress", "line": 1, "acked": 1, "total": 2})
+    panel.on_event({"event": "stream_line", "line": 1, "code": "G1 X1 F600"})
     panel._poll_status()
     assert bridge.submitted[-1] == {
         "cmd": "realtime",

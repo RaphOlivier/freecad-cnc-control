@@ -82,6 +82,7 @@ class CharacterCountingStreamer:
         on_realtime=None,
         on_progress=None,
         on_status=None,
+        on_sent=None,
     ) -> StreamResult:
         """Stream lines; returns a StreamResult. Never sends past the buffer.
 
@@ -91,6 +92,8 @@ class CharacterCountingStreamer:
         acknowledged line; error lines consume an ack but are not reported as
         machined progress. ``on_status`` receives interleaved status reports,
         so position queries made during the stream do not wait until its end.
+        ``on_sent`` receives the 1-based line number and the source text as
+        soon as a line is written, before its acknowledgement arrives.
         """
         result = StreamResult()
         waiting = deque(enumerate(lines, start=1))
@@ -112,6 +115,8 @@ class CharacterCountingStreamer:
                     number, line = waiting.popleft()
                     self._send(line, number)
                     result.sent += 1
+                    if on_sent is not None:
+                        on_sent(number, line)
             if waiting and not self._pending and not self._can_send(waiting[0][1]):
                 return result  # head line can never fit: never send it
             try:

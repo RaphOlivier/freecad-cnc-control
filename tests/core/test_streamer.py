@@ -155,6 +155,28 @@ def test_progress_callback_reports_acked_source_line_numbers():
         conv.cleanup()
 
 
+def test_sent_callback_reports_code_before_its_ack():
+    conv = Conversation()
+    try:
+        events: list[str] = []
+
+        def record_sent(number: int, code: str) -> None:
+            events.append(f"sent:{number}:{code}")
+
+        def record_ack(number: int) -> None:
+            events.append(f"ack:{number}")
+
+        result = CharacterCountingStreamer(conv.client).run(
+            ["G0 X1", "G0 Y2"], on_sent=record_sent, on_progress=record_ack
+        )
+
+        assert result.sent == 2
+        assert result.acked == 2
+        assert events == ["sent:1:G0 X1", "sent:2:G0 Y2", "ack:1", "ack:2"]
+    finally:
+        conv.cleanup()
+
+
 def test_status_reports_are_forwarded_while_streaming():
     conv = Conversation()
     try:
