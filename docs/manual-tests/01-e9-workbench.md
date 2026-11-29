@@ -62,9 +62,9 @@ précise son dossier :
    attendu : dans les quatre positions, le fond du panneau **CNC Control** et
    celui de l’arbre du modèle gardent le thème FreeCAD (pas de fond blanc).
    Si un fond blanc apparaît, précise s’il est derrière les onglets, dans
-   l’arbre ou dans le contenu du panneau. Pendant ce déplacement, essaie aussi
-    de pousser la fenêtre flottante jusqu’au bord de l’écran et note exactement
-    où elle s’arrête (et si un second écran est présent).
+   l’arbre ou dans le contenu du panneau. Une fenêtre flottante qui s’arrête à
+   la limite de la zone utilisable du bureau (au-dessus de la barre des tâches)
+   est un comportement normal, pas un défaut de l’add-on.
 6. Ferme le panneau, puis change d’atelier et reviens à **CNC Control**.
    Résultat attendu : un seul panneau est créé et l’état du lien reste
    `disconnected`.
