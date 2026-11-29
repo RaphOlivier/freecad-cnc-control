@@ -138,6 +138,22 @@ def test_push_messages_do_not_acknowledge():
         conv.cleanup()
 
 
+def test_progress_callback_reports_acked_source_line_numbers():
+    conv = Conversation()
+    try:
+        reported: list[int] = []
+        streamer = CharacterCountingStreamer(conv.client)
+        result = streamer.run(
+            ["G21", "G0 X1", "G1 Y2"], on_progress=reported.append
+        )
+
+        assert result.acked == 3
+        assert reported == [1, 2, 3]
+        assert streamer.inflight_bytes == 0
+    finally:
+        conv.cleanup()
+
+
 def test_rx_buffer_size_constant():
     assert RX_BUFFER_SIZE == 128
 

@@ -41,7 +41,8 @@ class CharacterCountingStreamer:
         self._transport = transport
         self._limit = rx_buffer_size
         self._inflight = 0
-        self._pending: deque[int] = deque()
+        # (bytes sent, 1-based source line number) for each unacknowledged line
+        self._pending: deque[tuple[int, int]] = deque()
 
     @property
     def inflight_bytes(self) -> int:
@@ -56,14 +57,16 @@ class CharacterCountingStreamer:
         size = len(line.encode()) + 1  # payload + newline
         return self._inflight + size <= self._limit
 
-    def _send(self, line: str) -> None:
+    def _send(self, line: str, number: int) -> None:
         data = line.encode() + b"\n"
         self._transport.write(data)
         self._inflight += len(data)
-        self._pending.append(len(data))
+        self._pending.append((len(data), number))
 
-    def _ack(self) -> None:
-        self._inflight -= self._pending.popleft()
+    def _ack(self) -> int:
+        size, number = self._pending.popleft()
+        self._inflight -= size
+        return number
 
     def run(
         self,
@@ -71,14 +74,18 @@ class CharacterCountingStreamer:
         stop_event: threading.Event | None = None,
         realtime_queue: "queue.Queue[bytes] | None" = None,
         on_realtime=None,
+        on_progress=None,
     ) -> StreamResult:
         """Stream lines; returns a StreamResult. Never sends past the buffer.
 
         Real-time bytes are drained from ``realtime_queue`` at every loop head
         and written before the next poll, so they never wait for G-code acks.
+        ``on_progress`` receives the 1-based source line number for each
+        acknowledged line; error lines consume an ack but are not reported as
+        machined progress.
         """
         result = StreamResult()
-        waiting = deque(lines)
+        waiting = deque(enumerate(lines, start=1))
         while waiting or self._pending:
             if realtime_queue is not None:
                 while True:
@@ -93,10 +100,11 @@ class CharacterCountingStreamer:
                 result.cancelled = True
                 return result
             if not result.errors and not result.alarms:
-                while waiting and self._can_send(waiting[0]):
-                    self._send(waiting.popleft())
+                while waiting and self._can_send(waiting[0][1]):
+                    number, line = waiting.popleft()
+                    self._send(line, number)
                     result.sent += 1
-            if waiting and not self._pending and not self._can_send(waiting[0]):
+            if waiting and not self._pending and not self._can_send(waiting[0][1]):
                 return result  # head line can never fit: never send it
             try:
                 response = self._transport.read_line(timeout=0.2)
@@ -112,8 +120,10 @@ class CharacterCountingStreamer:
                 result.alarms.append(parsed)
                 return result  # abort: position may be lost
             elif isinstance(parsed, Ok):
-                self._ack()
+                number = self._ack()
                 result.acked += 1
+                if on_progress is not None:
+                    on_progress(number)
             # Push messages (welcome, [MSG:...], status) do not acknowledge.
         result.completed = not result.errors and not result.alarms
         return result

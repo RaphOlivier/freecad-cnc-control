@@ -151,11 +151,14 @@ def test_status_event():
         session.wait_event("connected")
         session.submit({"cmd": "send", "params": {"line": "G0 X5 Y2"}})
         session.wait_event("response")
+        backend.fake.set_work_offset((1.0, 2.0, 3.0))
         session.submit({"cmd": "status"})
         event = session.wait_event("status")
         assert event is not None
         assert event["state"] == "Run"
         assert event["mpos"] == [5.0, 2.0, 0.0]
+        # The fake reports WCO, so the parser derives work coordinates.
+        assert event["wpos"] == [4.0, 0.0, -3.0]
     finally:
         backend.cleanup()
         session.shutdown()
@@ -174,6 +177,29 @@ def test_stream_done():
         assert event["sent"] == 2
         assert event["acked"] == 2
         assert event["completed"] is True
+    finally:
+        backend.cleanup()
+        session.shutdown()
+
+
+def test_stream_emits_progress_for_each_acked_line():
+    backend = Backend()
+    session = Session({"memory": backend.factory})
+    lines = ["G0 X1", "G0 Y2", "G0 Z3"]
+    try:
+        session.submit({"cmd": "connect", "params": {"kind": "memory"}})
+        session.wait_event("connected")
+        session.approve(lines)
+        session.submit(
+            {"cmd": "stream", "params": {"confirmed": True, "lines": lines}}
+        )
+        session.wait_event("stream_done")
+
+        progress = [event for event in session.events if event.get("event") == "stream_progress"]
+        assert [event["line"] for event in progress] == [1, 2, 3]
+        assert [event["acked"] for event in progress] == [1, 2, 3]
+        assert all(event["total"] == 3 for event in progress)
+        assert all(event["check_mode"] is False for event in progress)
     finally:
         backend.cleanup()
         session.shutdown()

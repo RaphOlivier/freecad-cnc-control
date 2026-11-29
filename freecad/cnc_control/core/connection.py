@@ -106,11 +106,13 @@ class GrblConnection:
                     return settings
                 raise ConnectionError(f"$$ rejected: {parsed}")
 
-    def stream(self, lines, stop_event=None, realtime_queue=None, on_realtime=None) -> StreamResult:
+    def stream(self, lines, stop_event=None, realtime_queue=None, on_realtime=None,
+               on_progress=None) -> StreamResult:
         """Stream G-code lines with character counting (see core/streamer.py)."""
         return CharacterCountingStreamer(self._transport).run(
             lines,
             stop_event,
             realtime_queue=realtime_queue,
             on_realtime=on_realtime,
+            on_progress=on_progress,
         )

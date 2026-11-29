@@ -393,6 +393,7 @@ class Worker:
                 "event": "status",
                 "state": status.state,
                 "mpos": list(status.mpos) if status.mpos is not None else None,
+                "wpos": list(status.wpos) if status.wpos is not None else None,
             }
         )
         return True
@@ -523,6 +524,21 @@ class Worker:
             self._emit({"event": "check_mode", "enabled": True})
 
         result_stream = StreamResult()
+        acked = 0
+
+        def report_progress(line: int) -> None:
+            nonlocal acked
+            acked += 1
+            self._emit(
+                {
+                    "event": "stream_progress",
+                    "line": line,
+                    "acked": acked,
+                    "total": len(lines),
+                    "check_mode": check_mode,
+                }
+            )
+
         self._set_state(STREAMING)
         try:
             result_stream = self._connection.stream(
@@ -535,6 +551,7 @@ class Worker:
                         "command": _REALTIME_NAMES.get(data, "unknown"),
                     }
                 ),
+                on_progress=report_progress,
             )
         except (TimeoutError, ConnectionError) as exc:
             self.emit_error("stream_failed", message=str(exc))
@@ -560,6 +577,7 @@ class Worker:
         self._emit(
             {
                 "event": "stream_done",
+                "total": len(lines),
                 "sent": result_stream.sent,
                 "acked": result_stream.acked,
                 "completed": result_stream.completed,
