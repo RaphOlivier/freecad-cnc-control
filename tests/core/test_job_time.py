@@ -2,7 +2,7 @@
 
 import math
 
-from freecad.cnc_control.core.job_time import estimate_program
+from freecad.cnc_control.core.job_time import JobClock, estimate_program, format_duration
 
 
 def test_feed_and_rapid_use_modal_state():
@@ -39,3 +39,26 @@ def test_spindle_and_tool_are_exposed_as_active_parameters():
     assert "F300" in label
     assert "S12000" in label
     assert "T3" in label
+
+
+def test_format_duration_uses_hours_minutes_seconds():
+    assert format_duration(0.0) == "0:00:00.0"
+    assert format_duration(0.6) == "0:00:00.6"
+    assert format_duration(59.6) == "0:01:00"
+    assert format_duration(65) == "0:01:05"
+    assert format_duration(3661) == "1:01:01"
+
+
+def test_clock_reset_clears_modal_state_and_elapsed():
+    clock = JobClock()
+    clock.seconds_for("G20\nG1 X1 F60\n")
+
+    assert clock.elapsed > 0
+    assert clock.state.units == "in"
+
+    clock.reset()
+
+    assert clock.elapsed == 0
+    assert clock.state.units == "mm"
+    assert clock.state.feed is None
+    assert clock.last_move is None

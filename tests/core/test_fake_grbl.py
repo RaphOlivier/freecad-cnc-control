@@ -68,6 +68,36 @@ def test_soft_reset_resends_banner():
         stop.set()
 
 
+def test_overrides_change_the_reported_percentages():
+    fake, client, stop = make_conversation()
+    try:
+        assert client.read_line() == "Grbl 1.1h ['$' for help]"
+        client.write(b"\x91\x96\x99")
+        client.write(b"?")
+        status = client.read_line()
+        assert status.startswith("<Idle|")
+        assert "Ov:110,50,100" in status
+        assert fake._overrides == [110.0, 50.0, 100.0]
+        client.write(b"\x90\x95\x99?")
+        reset_status = client.read_line()
+        assert "Ov:100,100,100" in reset_status
+        assert fake._overrides == [100.0, 100.0, 100.0]
+    finally:
+        stop.set()
+
+
+def test_soft_reset_counts_as_a_stop():
+    fake, client, stop = make_conversation()
+    try:
+        assert client.read_line() == "Grbl 1.1h ['$' for help]"
+        client.write(b"\x18")
+        assert client.read_line() == "Grbl 1.1h ['$' for help]"
+        assert fake.resets == 1
+        assert fake.state == "Idle"
+    finally:
+        stop.set()
+
+
 def test_settings_query():
     _fake, client, stop = make_conversation()
     try:

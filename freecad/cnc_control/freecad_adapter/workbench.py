@@ -8,7 +8,10 @@ base class falls back to ``object`` so lifecycle code can still be tested.
 import re
 from pathlib import Path
 
-from freecad.cnc_control.freecad_adapter.cam import post_process_selected_job
+from freecad.cnc_control.freecad_adapter.cam import (
+    exported_job,
+    post_process_selected_job,
+)
 from freecad.cnc_control.freecad_adapter.commands import SendJobCommand, command_name
 from freecad.cnc_control.freecad_adapter.host import FreeCADHost, attach_dock, translate
 from freecad.cnc_control.freecad_adapter.path_overlay import PathOverlay
@@ -134,6 +137,7 @@ class CncControlWorkbench(_WorkbenchBase):
         self._panel = CncControlPanel(
             self._bridge,
             job_source=post_process_selected_job,
+            exported_job_source=exported_job,
             overlay=self._overlay,
         )
         dock = QtWidgets.QDockWidget(translate("CncControl", "CNC Control"))

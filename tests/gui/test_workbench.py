@@ -70,6 +70,21 @@ def test_workbench_creates_one_dock_and_starts_the_bridge(qapp):
     assert host.added == [wb._dock]
 
 
+def test_workbench_wires_both_job_sources(qapp, monkeypatch):
+    exported = lambda: None
+    internal = lambda: None
+    monkeypatch.setattr(workbench_module, "exported_job", exported)
+    monkeypatch.setattr(workbench_module, "post_process_selected_job", internal)
+    wb = workbench_module.CncControlWorkbench(
+        host=FakeHost(), bridge_factory=FakeBridge
+    )
+
+    wb.Activated()
+
+    assert wb._panel._exported_job_source is exported
+    assert wb._panel._job_source is internal
+
+
 def test_workbench_shares_one_overlay_with_the_panel(qapp):
     overlay = FakeOverlay()
     wb = workbench_module.CncControlWorkbench(

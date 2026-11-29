@@ -4,6 +4,7 @@ import builtins
 import sys
 import types
 from types import SimpleNamespace
+from typing import ClassVar
 
 from freecad.cnc_control.freecad_adapter import cam as cam_adapter
 
@@ -105,6 +106,147 @@ def test_post_process_selected_job_reads_active_operations(qapp, monkeypatch):
     assert result.operations == ["Pocket", "Child"]
     assert result.lines[-4:] == ["G0X1", "G1X2F100", "(OP: Child)", "G1Y3"]
     assert all("Disabled" not in line for line in result.lines)
+
+
+class FakeController:
+    def __init__(self, number, label) -> None:
+        self.ToolNumber = number
+        self.Label = label
+
+
+class FakePostProcessor:
+    """Stand-in for FreeCAD's post processor, recording editor suppression."""
+
+    instances: ClassVar[list["FakePostProcessor"]] = []
+
+    def __init__(self, job, name) -> None:
+        self.job = job
+        self.name = name
+        self.values: dict[str, object] = {}
+        self.instances.append(self)
+
+    @staticmethod
+    def exists(name) -> bool:
+        return name in {"grbl", "legacy"}
+
+    def process_arguments(self):
+        return True, None
+
+    def export(self):
+        """Mirror PostProcessor.export(): arguments, then postables."""
+        accepted, _arguments = self.process_arguments()
+        if not accepted:
+            return None
+        return self.process_postables()
+
+    def process_postables(self):
+        assert self.values["SHOW_EDITOR"] is False
+        return [
+            ("allitems", "(header)\nG21\nG1 X10 F600\n"),
+            ("fixture2", "G1 X20 F600\n"),
+        ]
+
+
+class LegacyPostProcessor(FakePostProcessor):
+    """Mimic WrapperPost: its script's export() bypasses process_postables()."""
+
+    def export(self):
+        self.legacy_exported = True
+        return [("allitems", "(legacy)\nG1 X5 F100\n")]
+
+    def process_postables(self):
+        raise AssertionError("a legacy script must not use process_postables()")
+
+
+class FakePostProcessorFactory:
+    @staticmethod
+    def get_post_processor(job, name):
+        cls = LegacyPostProcessor if name == "legacy" else FakePostProcessor
+        return cls(job, name)
+
+
+def install_fake_path(monkeypatch) -> None:
+    """Install the small subset of FreeCAD's Path package used by export."""
+    path_module = types.ModuleType("Path")
+    path_module.Preferences = SimpleNamespace(
+        defaultPostProcessor=lambda: "grbl"
+    )
+    base_module = types.ModuleType("Path.Base")
+    util_module = types.ModuleType("Path.Base.Util")
+    util_module.activeForOp = lambda op: bool(getattr(op, "Active", True))
+    util_module.toolControllerForOp = lambda op: getattr(op, "ToolController", None)
+    post_module = types.ModuleType("Path.Post")
+    processor_module = types.ModuleType("Path.Post.Processor")
+    processor_module.PostProcessor = FakePostProcessor
+    processor_module.PostProcessorFactory = FakePostProcessorFactory
+
+    base_module.Util = util_module
+    path_module.Base = base_module
+    path_module.Post = post_module
+    post_module.Processor = processor_module
+    for name, module in (
+        ("Path", path_module),
+        ("Path.Base", base_module),
+        ("Path.Base.Util", util_module),
+        ("Path.Post", post_module),
+        ("Path.Post.Processor", processor_module),
+    ):
+        monkeypatch.setitem(sys.modules, name, module)
+
+
+def test_exported_job_uses_freecad_post_processor_and_job_data(qapp, monkeypatch):
+    controller = FakeController(1, "6mm endmill")
+    operation = FakeOperation(
+        "Pocket",
+        [FakeCommand("G1", {"X": 10.0})],
+        active=True,
+    )
+    operation.ToolController = controller
+    job = FakeJob([operation])
+    job.PostProcessor = "grbl"
+    job.CycleTime = "0:00:12"
+    install_fake_gui(monkeypatch, [job])
+    monkeypatch.setattr(cam_adapter, "_find_parent_job", lambda _obj: job)
+    install_fake_path(monkeypatch)
+    FakePostProcessor.instances.clear()
+
+    result = cam_adapter.exported_job()
+
+    assert result is not None
+    assert result.lines == [
+        "(header)", "G21", "G1 X10 F600", "G1 X20 F600"
+    ]
+    assert result.operations == ["Pocket"]
+    assert result.tools == ["T1 6mm endmill"]
+    assert result.cycle_time == "0:00:12"
+    assert result.post_processor == "grbl"
+    assert result.source == "freecad-export"
+    assert result.warnings  # two sections would be two files in FreeCAD
+    assert len(FakePostProcessor.instances) == 1
+
+
+def test_exported_job_uses_the_legacy_script_export_verbatim(qapp, monkeypatch):
+    job = FakeJob([FakeOperation("Pocket", [FakeCommand("G1", {"X": 1.0})])])
+    job.PostProcessor = "legacy"
+    install_fake_gui(monkeypatch, [job])
+    monkeypatch.setattr(cam_adapter, "_find_parent_job", lambda _obj: job)
+    install_fake_path(monkeypatch)
+    LegacyPostProcessor.instances.clear()
+
+    result = cam_adapter.exported_job()
+
+    assert result is not None
+    assert result.lines == ["(legacy)", "G1 X5 F100"]
+    assert result.post_processor == "legacy"
+    assert result.source == "freecad-export"
+    assert getattr(LegacyPostProcessor.instances[0], "legacy_exported", False) is True
+
+
+def test_exported_job_without_selection_returns_none(qapp, monkeypatch):
+    install_fake_gui(monkeypatch, [])
+    install_fake_path(monkeypatch)
+
+    assert cam_adapter.exported_job() is None
 
 
 def test_no_selection_returns_none(qapp, monkeypatch):

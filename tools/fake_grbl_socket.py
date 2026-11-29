@@ -39,6 +39,9 @@ def split_requests(data: bytes) -> list[tuple[bytes, bool]]:
     return requests
 
 
+_POLL_INTERVAL = 0.02
+
+
 def poll_realtime(conn, fake, pending: bytearray) -> None:
     """Answer real-time bytes that arrive while a move is being paced."""
     ready, _, _ = select.select([conn], [], [], 0)
@@ -58,14 +61,39 @@ def poll_realtime(conn, fake, pending: bytearray) -> None:
     pending.extend(byte for byte in data if byte not in REALTIME_BYTES)
 
 
+def _sleep_with_poll(seconds: float, poll=None) -> None:
+    """Sleep in short slices so hold/reset bytes stay responsive."""
+    remaining = max(seconds, 0.0)
+    while remaining > _POLL_INTERVAL:
+        time.sleep(_POLL_INTERVAL)
+        if poll is not None:
+            poll()
+        remaining -= _POLL_INTERVAL
+    time.sleep(remaining)  # one call even for a zero-length line
+    if poll is not None:
+        poll()
+
+
+def _wait_until_running(fake, poll=None, resets: int | None = None) -> bool:
+    """Pause the pace while the controller is held; stop if it was reset."""
+    while getattr(fake, "state", "Idle") == "Hold":
+        if resets is not None and getattr(fake, "resets", 0) != resets:
+            return False
+        if poll is not None:
+            poll()
+        time.sleep(_POLL_INTERVAL)
+    return resets is None or getattr(fake, "resets", 0) == resets
+
+
 def handle_data(fake, conn, data: bytes, delay: float = 0.0, clock=None,
                 poll=None) -> None:
     """Process one read chunk, applying motion one line at a time if paced.
 
     With ``--feed-clock`` each move is sampled at 50 Hz: status queries made
     during the move are answered with interpolated positions, while the line's
-    ``ok`` is still sent only when the move ends. ``poll`` lets the socket
-    server answer those queries without waiting for the next read.
+    ``ok`` is still sent only when the move ends. A feed hold pauses the pace
+    (no position updates, no ``ok``) until resume; a soft reset drops the
+    remaining buffered lines and restores the clock's modal state.
     """
     if delay <= 0 and clock is None:
         out = fake.process(data)
@@ -73,6 +101,15 @@ def handle_data(fake, conn, data: bytes, delay: float = 0.0, clock=None,
             conn.sendall(out)
         return
     for chunk, is_line in split_requests(data):
+        resets = getattr(fake, "resets", 0)
+
+        def stopped(initial_resets: int = resets) -> bool:
+            if getattr(fake, "resets", 0) != initial_resets:
+                if clock is not None:
+                    clock.reset()
+                return True
+            return False
+
         if is_line:
             if clock is None:
                 time.sleep(delay)
@@ -80,15 +117,28 @@ def handle_data(fake, conn, data: bytes, delay: float = 0.0, clock=None,
                 duration = clock.seconds_for(chunk)
                 move = clock.take_move()
                 if move is None:
-                    time.sleep(duration)
-                    if poll is not None:
-                        poll()
+                    _sleep_with_poll(duration, poll)
                 else:
+                    # Real GRBL reports Run as soon as the move starts, so a
+                    # hold sent during the first slice is already effective.
+                    fake.set_machine_position(move.start, state="Run")
                     for step_delay, position in clock.slices(move):
                         time.sleep(step_delay)
                         if poll is not None:
                             poll()
+                        if stopped():
+                            return
+                        # Poll may have delivered a hold: never overwrite it
+                        # with "Run" before the operator resumes.
+                        if not _wait_until_running(fake, poll, resets):
+                            stopped()
+                            return
                         fake.set_machine_position(position, state="Run")
+                if not _wait_until_running(fake, poll, resets):
+                    stopped()
+                    return
+        if stopped():
+            return
         out = fake.process(chunk)
         if out:
             conn.sendall(out)

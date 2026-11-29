@@ -1,8 +1,15 @@
 """Docked control panel: connection, status, real-time controls and jog."""
 
 import time
+from pathlib import Path
 
-from freecad.cnc_control.core.job_time import JobClock, JobEstimate, estimate_program
+from freecad.cnc_control.core.cam_post import PostResult
+from freecad.cnc_control.core.job_time import (
+    JobClock,
+    JobEstimate,
+    estimate_program,
+    format_duration,
+)
 from freecad.cnc_control.core.transport import list_serial_ports
 from freecad.cnc_control.freecad_adapter.host import translate
 from freecad.cnc_control.freecad_adapter.qt import QtCore, QtGui, QtWidgets
@@ -15,6 +22,24 @@ _FAKE_GRBL_HOST = "127.0.0.1"
 _FAKE_GRBL_PORT = 23232
 _TIME_UPDATE_INTERVAL_MS = 100
 
+# Classic GRBL override buttons: one byte each, never queued behind G-code.
+_OVERRIDE_GROUPS = (
+    ("Feed", ("feed_set_100", "feed_increase_10", "feed_decrease_10",
+              "feed_increase_1", "feed_decrease_1")),
+    ("Rapid", ("rapid_set_100", "rapid_set_50", "rapid_set_25")),
+    ("Spindle", ("spindle_set_100", "spindle_increase_10", "spindle_decrease_10",
+                 "spindle_increase_1", "spindle_decrease_1")),
+)
+
+
+def _override_label(command: str) -> str:
+    """Short button label derived from a named override command."""
+    action = command.split("_", 1)[1]
+    if action.startswith("set_"):
+        return f"{action.removeprefix('set_')}%"
+    step = action.rsplit("_", 1)[1]
+    return f"{'+' if 'increase' in action else '-'}{step}%"
+
 
 def _text(source: str) -> str:
     """Translate a user-facing string."""
@@ -25,10 +50,13 @@ class CncControlPanel(QtWidgets.QWidget):
     """Qt panel that only talks to the WorkerBridge."""
 
     def __init__(self, bridge, parent=None, job_source=None, dialogs=None,
-                 overlay=None, port_lister=None) -> None:
+                 overlay=None, port_lister=None, exported_job_source=None,
+                 file_dialog=None) -> None:
         super().__init__(parent)
         self._bridge = bridge
         self._job_source = job_source
+        self._exported_job_source = exported_job_source
+        self._file_dialog = file_dialog or self._choose_gcode_file
         self._dialogs = dialogs or JobDialogs()
         self._overlay = overlay
         self._port_lister = port_lister or list_serial_ports
@@ -126,11 +154,13 @@ class CncControlPanel(QtWidgets.QWidget):
         self.state_value = QtWidgets.QLabel(_text("disconnected"), status)
         self.machine_state_value = QtWidgets.QLabel("-", status)
         self.mpos_value = QtWidgets.QLabel("-", status)
+        self.overrides_value = QtWidgets.QLabel("-", status)
         self.version_value = QtWidgets.QLabel("-", status)
         for name, label in (
             ("state_value", _text("Link")),
             ("machine_state_value", _text("State")),
             ("mpos_value", _text("Machine position")),
+            ("overrides_value", _text("Overrides")),
             ("version_value", _text("GRBL version")),
         ):
             widget = getattr(self, name)
@@ -152,6 +182,18 @@ class CncControlPanel(QtWidgets.QWidget):
         ):
             realtime_layout.addWidget(button)
         layout.addWidget(realtime)
+
+        overrides = QtWidgets.QGroupBox(_text("Overrides"), self)
+        override_grid = QtWidgets.QGridLayout(overrides)
+        self.override_buttons: dict[str, QtWidgets.QPushButton] = {}
+        for row, (group, commands) in enumerate(_OVERRIDE_GROUPS):
+            override_grid.addWidget(QtWidgets.QLabel(_text(group), overrides), row, 0)
+            for column, command in enumerate(commands, start=1):
+                button = QtWidgets.QPushButton(_override_label(command), overrides)
+                button.setObjectName(f"override_{command}")
+                self.override_buttons[command] = button
+                override_grid.addWidget(button, row, column)
+        layout.addWidget(overrides)
 
         jog = QtWidgets.QGroupBox(_text("Jog"), self)
         jog_form = QtWidgets.QFormLayout(jog)
@@ -177,16 +219,19 @@ class CncControlPanel(QtWidgets.QWidget):
 
         job = QtWidgets.QGroupBox(_text("CAM job"), self)
         job_layout = QtWidgets.QVBoxLayout(job)
-        job_row = QtWidgets.QHBoxLayout()
+        job_actions = QtWidgets.QHBoxLayout()
         self.send_job_button = QtWidgets.QPushButton(
-            _text("Send selected CAM Job"), job
+            _text("Send exported CAM Job"), job
         )
         self.send_job_button.setObjectName("send_job_button")
+        self.load_file_button = QtWidgets.QPushButton(_text("Load .nc file…"), job)
+        self.load_file_button.setObjectName("load_file_button")
+        job_actions.addWidget(self.send_job_button)
+        job_actions.addWidget(self.load_file_button)
+        job_layout.addLayout(job_actions)
         self.job_summary = QtWidgets.QLabel(_text("No job loaded"), job)
         self.job_summary.setObjectName("job_summary")
-        job_row.addWidget(self.send_job_button)
-        job_row.addWidget(self.job_summary)
-        job_layout.addLayout(job_row)
+        job_layout.addWidget(self.job_summary)
         self.current_line_value = QtWidgets.QLabel(_text("Current line: -"), job)
         self.current_line_value.setObjectName("current_line_value")
         job_layout.addWidget(self.current_line_value)
@@ -232,6 +277,11 @@ class CncControlPanel(QtWidgets.QWidget):
         self.connect_button.clicked.connect(self.connect)
         self.disconnect_button.clicked.connect(self.disconnect)
         self.send_job_button.clicked.connect(self.send_job)
+        self.load_file_button.clicked.connect(self.load_gcode_file)
+        for command, button in self.override_buttons.items():
+            button.clicked.connect(
+                lambda _checked=False, command=command: self._bridge.realtime(command)
+            )
         self.hold_button.clicked.connect(lambda: self._bridge.realtime("hold"))
         self.resume_button.clicked.connect(lambda: self._bridge.realtime("resume"))
         self.reset_button.clicked.connect(lambda: self._bridge.realtime("reset"))
@@ -305,18 +355,64 @@ class CncControlPanel(QtWidgets.QWidget):
         self._bridge.submit({"cmd": "disconnect"})
 
     def send_job(self) -> None:
-        """Post-process the selected CAM job and request a pre-job check."""
-        if self._job_source is None:
+        """Load the selected Job's exported G-code and request a pre-job check.
+
+        When running inside FreeCAD the Job's own post processor is used, so
+        the panel runs the same G-code the owner would export. Standalone
+        panels keep the internal post-processor as a fallback.
+        """
+        source = self._exported_job_source or self._job_source
+        if source is None:
             self._log(_text("No CAM Job source available"))
             return
         try:
-            result = self._job_source()
+            result = source()
         except Exception as exc:  # noqa: BLE001 - FreeCAD errors must not crash the panel
-            self._log(f"{_text('job_failed')}: {exc}")
+            label = "FreeCAD export failed" if source is self._exported_job_source else "job_failed"
+            self._log(f"{_text(label)}: {exc}")
             return
         if result is None or not result.lines:
             self._log(_text("No CAM Job selected"))
             return
+        self._load_program(result)
+
+    def _choose_gcode_file(self):
+        """Ask for an exported G-code file (replaced in headless tests)."""
+        path, _selected_filter = QtWidgets.QFileDialog.getOpenFileName(
+            self,
+            _text("Load G-code file"),
+            "",
+            _text("G-code files (*.nc *.tap *.gcode);;All files (*)"),
+        )
+        return path or None
+
+    def load_gcode_file(self) -> None:
+        """Read an exported .nc file verbatim and follow the usual safety path."""
+        try:
+            path = self._file_dialog()
+        except Exception as exc:  # noqa: BLE001 - a dialog failure is not a job failure
+            self._log(f"{_text('File selection failed')}: {exc}")
+            return
+        if not path:
+            return
+        try:
+            text = Path(path).read_bytes().decode("utf-8")
+        except (OSError, UnicodeError) as exc:
+            self._log(f"{_text('File read failed')}: {exc}")
+            return
+        lines = text.splitlines()
+        if not lines:
+            self._log(_text("G-code file is empty"))
+            return
+        result = PostResult(
+            lines=lines,
+            operations=[Path(path).name],
+            source="file",
+        )
+        self._load_program(result)
+
+    def _load_program(self, result: PostResult) -> None:
+        """Show a program and keep the explicit confirmation/preflight gates."""
         self._job_lines = list(result.lines)
         self._estimate = estimate_program(self._job_lines)
         self._total_time = self._estimate.total_seconds
@@ -326,7 +422,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self._line_duration = 0.0
         self._line_started_at = None
         self._time_timer.stop()
-        self.job_summary.setText(", ".join(result.operations) or "-")
+        self.job_summary.setText(self._summarize(result))
         self._set_progress_label(0, len(self._job_lines))
         self._set_current_line(None)
         self._set_active_parameters(self._live_clock.state.label())
@@ -344,6 +440,28 @@ class CncControlPanel(QtWidgets.QWidget):
         self._bridge.submit(
             {"cmd": "preflight", "params": {"lines": self._job_lines}}
         )
+
+    @staticmethod
+    def _summarize(result: PostResult) -> str:
+        """Build the one-line job summary shown above the program view."""
+        parts = [", ".join(result.operations) or "-"]
+        if result.tools:
+            parts.append(
+                _text("Tools: {tools}").format(tools=", ".join(result.tools))
+            )
+        if result.cycle_time:
+            parts.append(
+                _text("CAM time: {time}").format(time=result.cycle_time)
+            )
+        if result.post_processor:
+            parts.append(
+                _text("Post: {post}").format(post=result.post_processor)
+            )
+        if result.source != "internal":
+            parts.append(
+                _text("Source: {source}").format(source=result.source)
+            )
+        return " | ".join(parts)
 
     def _poll_status(self) -> None:
         if self._streaming:
@@ -416,6 +534,7 @@ class CncControlPanel(QtWidgets.QWidget):
             self._live_clock = JobClock()
             self.machine_state_value.setText("-")
             self.mpos_value.setText("-")
+            self.overrides_value.setText("-")
             self._set_current_line(None)
             self._set_active_parameters(self._live_clock.state.label())
             self._highlight_line(None)
@@ -430,6 +549,28 @@ class CncControlPanel(QtWidgets.QWidget):
             wpos = event.get("wpos")
             if wpos is not None and self._overlay is not None:
                 self._overlay.set_tool_position(wpos)
+            overrides = event.get("overrides")
+            if overrides is not None and len(overrides) == 3:
+                self.overrides_value.setText(
+                    _text("Feed {feed:.0f}%, Rapid {rapid:.0f}%, "
+                          "Spindle {spindle:.0f}%").format(
+                        feed=overrides[0], rapid=overrides[1], spindle=overrides[2]
+                    )
+                )
+            else:
+                self.overrides_value.setText("-")
+        elif kind == "reset":
+            self._streaming = False
+            self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
+            self._time_timer.stop()
+            self._line_started_at = None
+            self._live_clock = JobClock()
+            self._set_time(max(self._elapsed_time, self._acked_seconds))
+            self._set_current_line(None)
+            self._highlight_line(None)
+            if self._overlay is not None:
+                self._overlay.clear_tool_position()
+            self._log(_text("Soft reset: job stopped and GRBL buffers cleared"))
         elif kind == "error":
             detail = (
                 event.get("message")
@@ -555,8 +696,10 @@ class CncControlPanel(QtWidgets.QWidget):
         remaining = max(total - elapsed, 0.0)
         self._elapsed_time = elapsed
         self.time_value.setText(
-            _text("Time: {elapsed:.1f} / {total:.1f} s (remaining {remaining:.1f} s)").format(
-                elapsed=elapsed, total=total, remaining=remaining
+            _text("Time: {elapsed} / {total} (remaining {remaining})").format(
+                elapsed=format_duration(elapsed),
+                total=format_duration(total),
+                remaining=format_duration(remaining),
             )
         )
         fraction = elapsed / total if total > 0 else 0.0

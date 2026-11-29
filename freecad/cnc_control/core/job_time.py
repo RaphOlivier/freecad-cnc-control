@@ -25,6 +25,19 @@ DEFAULT_RAPID_MM_MIN = 500.0  # matches the fake GRBL's $110-$112 settings
 DEFAULT_SAMPLE_INTERVAL = 0.02  # 50 interpolated position updates per second
 
 
+def format_duration(seconds: float) -> str:
+    """Format a duration as ``H:MM:SS`` (tenths under 10 s) for the panel."""
+    value = max(seconds, 0.0)
+    if value < 10.0:
+        # Keep short programs readable: rounding 0.6 s to 1 s would hide
+        # progress and break elapsed + remaining == total in the display.
+        return f"0:00:{value:04.1f}"
+    total = round(value)
+    hours, remainder = divmod(total, 3600)
+    minutes, secs = divmod(remainder, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}"
+
+
 @dataclass(frozen=True)
 class ModalState:
     """Active G-code modal values after one line, in millimetres."""
@@ -92,6 +105,12 @@ class JobClock:
         self.sample_interval = sample_interval
         self.state = ModalState()
         self.last_move: FeedMove | None = None
+        self.elapsed = 0.0
+
+    def reset(self) -> None:
+        """Return to GRBL's post-reset modal state and clear pending motion."""
+        self.state = ModalState()
+        self.last_move = None
         self.elapsed = 0.0
 
     @staticmethod

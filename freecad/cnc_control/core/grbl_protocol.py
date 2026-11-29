@@ -54,6 +54,16 @@ REALTIME_COMMANDS = {
     "jog_cancel": CMD_JOG_CANCEL,
     "status_query": CMD_STATUS_QUERY,
 }
+# Named overrides are also real-time bytes: they must never queue behind G-code.
+for _prefix, _commands in (
+    ("feed_", FEED_OVERRIDE_COMMANDS),
+    ("rapid_", RAPID_OVERRIDE_COMMANDS),
+    ("spindle_", SPINDLE_OVERRIDE_COMMANDS),
+):
+    REALTIME_COMMANDS.update({_prefix + name: data for name, data in _commands.items()})
+del _prefix, _commands
+
+ALL_REALTIME_BYTES = frozenset(REALTIME_COMMANDS.values())
 
 # Alarm codes 1-9 (Grbl-v1.1-Interface wiki).
 ALARM_DESCRIPTIONS = {

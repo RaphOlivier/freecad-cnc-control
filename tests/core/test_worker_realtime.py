@@ -105,6 +105,90 @@ def test_realtime_command_bypasses_a_running_stream():
         session.shutdown()
 
 
+def test_reset_stops_a_running_stream():
+    backend = RecordingBackend()
+    session = Session({"memory": backend.factory})
+    try:
+        connect(session)
+        session.approve(["G0 X1", "G0 X2"])
+        backend.fake.silence_motion()
+        session.submit({"cmd": "stream", "params": {"confirmed": True,
+                                                   "lines": ["G0 X1", "G0 X2"]}})
+        assert wait_state(session, "streaming")
+
+        session.submit({"cmd": "realtime", "params": {"command": "reset"}})
+
+        assert session.wait_event("reset", timeout=2.0) is not None
+        done = session.wait_event("stream_done", timeout=2.0)
+        assert done is not None and done["cancelled"] is True
+        assert backend.recorder is not None
+        assert b"\x18" in backend.recorder.writes
+    finally:
+        backend.cleanup()
+        session.shutdown()
+
+
+def test_reset_while_idle_emits_stop_event_without_a_job():
+    backend = RecordingBackend()
+    session = Session({"memory": backend.factory})
+    try:
+        connect(session)
+        session.submit({"cmd": "realtime", "params": {"command": "reset"}})
+
+        assert session.wait_event("reset") is not None
+        assert backend.recorder is not None
+        assert b"\x18" in backend.recorder.writes
+    finally:
+        backend.cleanup()
+        session.shutdown()
+
+
+def test_override_bytes_are_sent_and_named():
+    backend = RecordingBackend()
+    session = Session({"memory": backend.factory})
+    try:
+        connect(session)
+        for command, _expected in (
+            ("feed_increase_10", b"\x91"),
+            ("rapid_set_50", b"\x96"),
+            ("spindle_set_100", b"\x99"),
+        ):
+            session.submit({"cmd": "realtime", "params": {"command": command}})
+            seen = False
+            deadline = time.time() + 2.0
+            while time.time() < deadline and not seen:
+                seen = any(
+                    event.get("event") == "realtime" and event.get("command") == command
+                    for event in session.events
+                )
+                if not seen:
+                    time.sleep(0.01)
+            assert seen, command
+
+        assert backend.recorder is not None
+        assert backend.recorder.writes[-3:] == [b"\x91", b"\x96", b"\x99"]
+    finally:
+        backend.cleanup()
+        session.shutdown()
+
+
+def test_status_event_forwards_overrides():
+    backend = Backend()
+    session = Session({"memory": backend.factory})
+    try:
+        connect(session)
+        session.submit({"cmd": "realtime", "params": {"command": "rapid_set_50"}})
+        session.wait_event("realtime")
+        session.submit({"cmd": "status"})
+        event = session.wait_event("status")
+
+        assert event is not None
+        assert event["overrides"] == [100.0, 50.0, 100.0]
+    finally:
+        backend.cleanup()
+        session.shutdown()
+
+
 def test_unknown_realtime_command_is_rejected():
     backend = RecordingBackend()
     session = Session({"memory": backend.factory})

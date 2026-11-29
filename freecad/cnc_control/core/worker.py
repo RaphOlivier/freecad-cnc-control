@@ -28,6 +28,7 @@ import threading
 from freecad.cnc_control.core.connection import GrblConnection
 from freecad.cnc_control.core.gcode import analyze
 from freecad.cnc_control.core.grbl_protocol import (
+    CMD_SOFT_RESET,
     REALTIME_COMMANDS,
     Alarm,
     Error,
@@ -216,9 +217,23 @@ class Worker:
             except (TimeoutError, ConnectionError) as exc:
                 self.emit_error("realtime_failed", message=str(exc))
                 return
-            self._emit(
-                {"event": "realtime", "command": _REALTIME_NAMES.get(data, "unknown")}
-            )
+            self._on_realtime_written(data)
+
+    def _on_realtime_written(self, data: bytes) -> None:
+        """Announce a real-time byte and apply its local safety reaction.
+
+        A soft reset discards GRBL's buffered lines, so the streamer must stop
+        immediately: otherwise it waits forever for acknowledgements that will
+        never arrive and the panel still looks like a job is running. The byte
+        itself is sent first, in both idle and streaming states.
+        """
+        self._emit({"event": "realtime", "command": _REALTIME_NAMES.get(data, "unknown")})
+        if data == CMD_SOFT_RESET:
+            if self.state == STREAMING:
+                self._cancel_event.set()
+            self._approved_job = None
+            self._rejected_job = None
+            self._emit({"event": "reset", "command": "reset"})
 
     def _clear_realtime(self) -> None:
         """Discard stale bytes when the link is replaced or closed."""
@@ -387,6 +402,9 @@ class Worker:
                 "state": status.state,
                 "mpos": list(status.mpos) if status.mpos is not None else None,
                 "wpos": list(status.wpos) if status.wpos is not None else None,
+                "overrides": (
+                    list(status.overrides) if status.overrides is not None else None
+                ),
             }
         )
 
@@ -561,12 +579,7 @@ class Worker:
                 lines,
                 stop_event=self._cancel_event,
                 realtime_queue=self._realtime_queue,
-                on_realtime=lambda data: self._emit(
-                    {
-                        "event": "realtime",
-                        "command": _REALTIME_NAMES.get(data, "unknown"),
-                    }
-                ),
+                on_realtime=self._on_realtime_written,
                 on_progress=report_progress,
                 on_status=self._emit_status,
                 on_sent=report_sent,

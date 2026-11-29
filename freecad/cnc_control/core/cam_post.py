@@ -48,11 +48,15 @@ class CamOperation:
 
 @dataclass
 class PostResult:
-    """Output of one post-processing run, including skipped-command warnings."""
+    """Post-processed program and the job data that produced it."""
 
     lines: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     operations: list[str] = field(default_factory=list)
+    tools: list[str] = field(default_factory=list)
+    cycle_time: str | None = None
+    post_processor: str | None = None
+    source: str = "internal"
 
 
 def safe_operation_name(name: str) -> str:

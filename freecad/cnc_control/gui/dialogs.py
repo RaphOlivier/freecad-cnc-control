@@ -15,6 +15,27 @@ def _text(source: str) -> str:
     return translate(_CONTEXT, source)
 
 
+def _job_details(result) -> str:
+    """Summarise the job metadata that came with the program."""
+    parts: list[str] = []
+    if getattr(result, "tools", None):
+        parts.append(
+            _text("Tools: {tools}").format(tools=", ".join(result.tools))
+        )
+    if getattr(result, "cycle_time", None):
+        parts.append(
+            _text("CAM time: {time}").format(time=result.cycle_time)
+        )
+    if getattr(result, "post_processor", None):
+        parts.append(
+            _text("Post processor: {post}").format(post=result.post_processor)
+        )
+    source = getattr(result, "source", None)
+    if source and source != "internal":
+        parts.append(_text("Source: {source}").format(source=source))
+    return "\n".join(parts) or _text("none")
+
+
 class JobDialogs:
     """Qt implementation of the two required job decisions."""
 
@@ -24,9 +45,10 @@ class JobDialogs:
         operations = ", ".join(result.operations) or _text("none")
         message = _text(
             "Send this CAM job?\n\nOperations: {operations}\n"
-            "Lines: {lines}\nWarnings: {warnings}"
+            "Job data: {details}\nLines: {lines}\nWarnings: {warnings}"
         ).format(
             operations=operations,
+            details=_job_details(result),
             lines=len(result.lines),
             warnings=warnings,
         )

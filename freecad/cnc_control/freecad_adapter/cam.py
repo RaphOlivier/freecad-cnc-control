@@ -97,3 +97,117 @@ def post_process_selected_job() -> PostResult | None:
     if not operations:
         return None
     return post_process(operations)
+
+
+def _iter_features(obj):
+    """Yield active Path features below a container, including nested groups."""
+    if hasattr(obj, "Group"):
+        for child in obj.Group:
+            if _is_active(child):
+                yield from _iter_features(child)
+        return
+    if hasattr(obj, "Path"):
+        yield obj
+
+
+def exported_job() -> PostResult | None:
+    """Return the exact G-code FreeCAD's own post processor would export.
+
+    This mirrors ``CAM_Post``'s Activated() (PostProcessorFactory +
+    export()) without writing a file or opening the G-code editor. Calling
+    ``export()`` matters: FreeCAD's shipped posts are scripts wrapped in
+    ``WrapperPost``, whose ``export()`` dispatches to the script's own
+    ``export(objectslist, filename, argstring)``. Calling
+    ``process_postables()`` instead would silently produce different G-code.
+    The job's CycleTime and tool controllers are collected for the panel's
+    summary.
+    """
+    import Path
+    import Path.Base.Util as PathUtil
+    from Path.Post.Processor import PostProcessor, PostProcessorFactory
+
+    job = selected_job()
+    if job is None or not hasattr(job, "Operations"):
+        return None
+    name = str(getattr(job, "PostProcessor", "") or "").strip()
+    if not name:
+        name = str(Path.Preferences.defaultPostProcessor() or "").strip()
+    if not name:
+        raise RuntimeError("No FreeCAD post processor is selected for this Job")
+    if not PostProcessor.exists(name):
+        raise RuntimeError(f"FreeCAD post processor '{name}' is not available")
+    processor = PostProcessorFactory.get_post_processor(job, name)
+    if processor is None:
+        raise RuntimeError(f"FreeCAD post processor '{name}' could not be loaded")
+    # export() parses Job.PostProcessorArgs again for class-based posts, so
+    # suppress the editor after that parsing instead of before it. Wrapping
+    # the fresh processor instance keeps FreeCAD's export path untouched for
+    # WrapperPost scripts, which never open the editor themselves.
+    process_arguments = processor.process_arguments
+    accepted: bool | None = None
+
+    def process_arguments_without_editor():
+        nonlocal accepted
+        result = process_arguments()
+        accepted = bool(result[0])
+        if hasattr(processor, "values"):
+            processor.values["SHOW_EDITOR"] = False
+        return result
+
+    processor.process_arguments = process_arguments_without_editor
+    try:
+        sections = processor.export()
+    finally:
+        del processor.process_arguments
+    if accepted is False:
+        raise RuntimeError(
+            "FreeCAD post processor returned argument help instead of G-code; "
+            "check the Job's PostProcessorArgs"
+        )
+
+    lines: list[str] = []
+    for _part, gcode in sections:
+        if gcode is None:
+            continue
+        # FreeCAD writes each section verbatim to its exported .nc file. Do
+        # not inject comments here: the panel must run the exported bytes.
+        lines.extend(gcode.splitlines())
+    if not lines:
+        return None
+
+    operations: list[str] = []
+    tools: list[str] = []
+    seen: set[tuple[int, str]] = set()
+    for container in job.Operations.Group:
+        if not _is_active(container):
+            continue
+        label = str(getattr(container, "Label", None)
+                    or getattr(container, "Name", ""))
+        if label:
+            operations.append(label)
+        for feature in _iter_features(container):
+            controller = PathUtil.toolControllerForOp(feature)
+            if controller is None:
+                continue
+            key = (int(controller.ToolNumber), str(getattr(controller, "Label", "")))
+            if key in seen:
+                continue
+            seen.add(key)
+            tools.append(f"T{key[0]} {key[1]}".strip())
+
+    cycle_time = str(getattr(job, "CycleTime", "") or "") or None
+    warnings = []
+    if len(sections) > 1:
+        warnings.append(
+            f"{len(sections)} exported parts concatenated; "
+            "FreeCAD would write one .nc file per part"
+        )
+    return PostResult(
+        lines=lines,
+        warnings=warnings,
+        operations=operations,
+        tools=tools,
+        cycle_time=cycle_time,
+        post_processor=name,
+        source="freecad-export",
+    )

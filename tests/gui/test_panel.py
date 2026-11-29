@@ -162,23 +162,23 @@ def test_time_progress_shows_total_elapsed_and_remaining(qapp):
     panel, _bridge, _result = make_job_panel(qapp, FakeDialogs())
     panel.send_job()
 
-    assert "0.0 / 0.6 s" in panel.time_value.text()
-    assert "remaining 0.6 s" in panel.time_value.text()
+    assert "0:00:00.0 / 0:00:00.6" in panel.time_value.text()
+    assert "remaining 0:00:00.6" in panel.time_value.text()
     assert panel.time_bar.value() == 0
 
     panel.on_event({"event": "stream_line", "line": 3, "code": "G1X1F100"})
     panel._now = lambda: panel._line_started_at + 0.3
     panel._tick_time()
 
-    assert "0.3 / 0.6 s" in panel.time_value.text()
-    assert "remaining 0.3 s" in panel.time_value.text()
+    assert "0:00:00.3 / 0:00:00.6" in panel.time_value.text()
+    assert "remaining 0:00:00.3" in panel.time_value.text()
     assert 0 < panel.time_bar.value() < panel.time_bar.maximum()
 
     panel.on_event(
         {"event": "stream_done", "acked": 3, "total": 3, "completed": True}
     )
-    assert "0.6 / 0.6 s" in panel.time_value.text()
-    assert "remaining 0.0 s" in panel.time_value.text()
+    assert "0:00:00.6 / 0:00:00.6" in panel.time_value.text()
+    assert "remaining 0:00:00.0" in panel.time_value.text()
     assert panel.time_bar.value() == panel.time_bar.maximum()
 
 
@@ -212,6 +212,50 @@ def test_realtime_buttons_send_out_of_band_commands(qapp):
     panel.jog_cancel_button.click()
 
     assert bridge.realtime_commands == ["hold", "resume", "reset", "jog_cancel"]
+
+
+def test_override_buttons_send_named_realtime_bytes(qapp):
+    panel, bridge = make_panel(qapp)
+
+    panel.override_buttons["feed_increase_10"].click()
+    panel.override_buttons["rapid_set_50"].click()
+    panel.override_buttons["spindle_decrease_1"].click()
+
+    assert bridge.realtime_commands == [
+        "feed_increase_10",
+        "rapid_set_50",
+        "spindle_decrease_1",
+    ]
+
+
+def test_status_event_shows_the_reported_overrides(qapp):
+    panel, _bridge = make_panel(qapp)
+
+    panel.on_event(
+        {"event": "status", "state": "Run", "overrides": [110.0, 50.0, 90.0]}
+    )
+
+    assert "Feed 110%" in panel.overrides_value.text()
+    assert "Rapid 50%" in panel.overrides_value.text()
+    assert "Spindle 90%" in panel.overrides_value.text()
+
+
+def test_reset_event_stops_the_job_and_logs_the_safety_action(qapp):
+    dialogs = FakeDialogs()
+    panel, _bridge, _result = make_job_panel(qapp, dialogs)
+    panel.send_job()
+    panel.on_event({"event": "stream_line", "line": 3, "code": "G1X1F100"})
+    panel._now = lambda: panel._line_started_at + 0.3
+    panel._tick_time()
+
+    panel.on_event({"event": "reset", "command": "reset"})
+
+    assert panel._streaming is False
+    assert not panel._time_timer.isActive()
+    assert panel.current_line_value.text() == "Current line: -"
+    assert panel._live_clock.elapsed == 0.0
+    assert any("Soft reset: job stopped" in panel.log_list.item(i).text()
+               for i in range(panel.log_list.count()))
 
 
 def test_continuous_jog_stops_on_release(qapp):
@@ -319,6 +363,82 @@ def make_job_panel(qapp, dialogs, overlay=None):
         bridge, job_source=lambda: result, dialogs=dialogs, overlay=overlay
     )
     return panel, bridge, result
+
+
+def test_send_job_prefers_the_freecad_export_and_its_job_data(qapp):
+    dialogs = FakeDialogs()
+    exported = PostResult(
+        lines=["G21", "(OP: Pocket)", "G1X1F100"],
+        operations=["Pocket"],
+        tools=["T1 6mm endmill"],
+        cycle_time="0:00:12",
+        post_processor="grbl",
+        source="freecad-export",
+    )
+    internal_calls: list[bool] = []
+    bridge = FakeBridge()
+    panel = CncControlPanel(
+        bridge,
+        job_source=lambda: internal_calls.append(True) or exported,
+        exported_job_source=lambda: exported,
+        dialogs=dialogs,
+    )
+
+    panel.send_job_button.click()
+
+    assert internal_calls == []
+    assert dialogs.confirmed == [exported]
+    assert panel.code_view.toPlainText().splitlines() == exported.lines
+    assert "T1 6mm endmill" in panel.job_summary.text()
+    assert "0:00:12" in panel.job_summary.text()
+    assert "freecad-export" in panel.job_summary.text()
+    assert bridge.submitted == [
+        {"cmd": "preflight", "params": {"lines": exported.lines}}
+    ]
+
+
+def test_export_failure_does_not_silently_fall_back_to_internal_post(qapp):
+    dialogs = FakeDialogs()
+    internal_calls: list[bool] = []
+    bridge = FakeBridge()
+    panel = CncControlPanel(
+        bridge,
+        job_source=lambda: internal_calls.append(True) or PostResult(lines=["G1X1"]),
+        exported_job_source=lambda: (_ for _ in ()).throw(RuntimeError("no post")),
+        dialogs=dialogs,
+    )
+
+    panel.send_job()
+
+    assert internal_calls == []
+    assert dialogs.confirmed == []
+    assert bridge.submitted == []
+    assert "FreeCAD export failed" in panel.log_list.item(0).text()
+
+
+def test_load_gcode_file_uses_the_exported_lines_without_post_processing(
+    qapp, tmp_path
+):
+    path = tmp_path / "job.nc"
+    path.write_bytes(
+        b"(Exported by FreeCAD)\r\nG21\r\nG1 X10 F600\r\nM2\r\n"
+    )
+    dialogs = FakeDialogs()
+    bridge = FakeBridge()
+    panel = CncControlPanel(
+        bridge, dialogs=dialogs, file_dialog=lambda: str(path)
+    )
+
+    panel.load_file_button.click()
+
+    expected = ["(Exported by FreeCAD)", "G21", "G1 X10 F600", "M2"]
+    assert panel.code_view.toPlainText().splitlines() == expected
+    assert dialogs.confirmed[0].lines == expected
+    assert dialogs.confirmed[0].operations == ["job.nc"]
+    assert dialogs.confirmed[0].source == "file"
+    assert bridge.submitted == [
+        {"cmd": "preflight", "params": {"lines": expected}}
+    ]
 
 
 def test_send_job_requests_preflight_only_after_confirmation(qapp):

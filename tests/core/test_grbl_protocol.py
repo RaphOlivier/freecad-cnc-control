@@ -102,3 +102,10 @@ def test_realtime_constants():
     assert len(gp.FEED_OVERRIDE_COMMANDS) == 5
     assert len(gp.RAPID_OVERRIDE_COMMANDS) == 3
     assert len(gp.SPINDLE_OVERRIDE_COMMANDS) == 5
+
+
+def test_named_overrides_are_realtime_commands():
+    assert gp.REALTIME_COMMANDS["feed_increase_10"] == b"\x91"
+    assert gp.REALTIME_COMMANDS["rapid_set_50"] == b"\x96"
+    assert gp.REALTIME_COMMANDS["spindle_set_100"] == b"\x99"
+    assert len(gp.ALL_REALTIME_BYTES) == len(gp.REALTIME_COMMANDS)

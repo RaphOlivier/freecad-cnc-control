@@ -13,7 +13,14 @@ import re
 import select
 import threading
 
-from freecad.cnc_control.core.grbl_protocol import CMD_JOG_CANCEL, CMD_SOFT_RESET
+from freecad.cnc_control.core.grbl_protocol import (
+    ALL_REALTIME_BYTES,
+    CMD_JOG_CANCEL,
+    CMD_SOFT_RESET,
+    FEED_OVERRIDE_COMMANDS,
+    RAPID_OVERRIDE_COMMANDS,
+    SPINDLE_OVERRIDE_COMMANDS,
+)
 
 DEFAULT_SETTINGS = {
     "0": "10", "1": "25", "2": "0", "3": "0", "4": "0", "5": "0", "6": "0",
@@ -25,7 +32,18 @@ DEFAULT_SETTINGS = {
     "130": "200.000", "131": "200.000", "132": "200.000",
 }
 
-REALTIME_BYTES = frozenset({ord("?"), ord("!"), ord("~"), CMD_SOFT_RESET[0], CMD_JOG_CANCEL[0]})
+# Integer byte values, including feed/rapid/spindle overrides.
+REALTIME_BYTES = frozenset(byte for command in ALL_REALTIME_BYTES for byte in command)
+
+
+def _override_actions(commands):
+    """Map real-time byte values to their named override action."""
+    return {data[0]: name for name, data in commands.items()}
+
+
+_FEED_ACTIONS = _override_actions(FEED_OVERRIDE_COMMANDS)
+_RAPID_ACTIONS = _override_actions(RAPID_OVERRIDE_COMMANDS)
+_SPINDLE_ACTIONS = _override_actions(SPINDLE_OVERRIDE_COMMANDS)
 HELP_LINE = "[HLP:$$ $# $G $I $N $x=val $Nx=line $J=line $SLP $C $X $H ~ ! ? ctrl-x]"
 _AXIS_RE = re.compile(r"([XYZ])(-?\d+(?:\.\d+)?)")
 _JOG_RE = re.compile(
@@ -48,6 +66,8 @@ class FakeGrbl:
         self._alarm_queue: list[int] = []
         self._fail_check_mode_off = False
         self._silence_motion = False
+        self._overrides = [100.0, 100.0, 100.0]  # feed, rapid, spindle (%)
+        self.resets = 0
 
     # ----- test controls -------------------------------------------------
     def inject_error(self, code: int) -> None:
@@ -82,6 +102,11 @@ class FakeGrbl:
             self._state = state
 
     # ----- protocol --------------------------------------------------------
+    @property
+    def state(self) -> str:
+        """Current GRBL state, readable while a move is being paced."""
+        return self._state
+
     @property
     def banner(self) -> bytes:
         return f"Grbl {self.version} ['$' for help]\r\n".encode()
@@ -135,7 +160,7 @@ class FakeGrbl:
         if byte == ord("?"):
             return self._status().encode()
         if byte == ord("!"):
-            if self._state == "Run":
+            if self._state in ("Run", "Jog"):
                 self._state = "Hold"
             return b""
         if byte == ord("~"):
@@ -146,17 +171,36 @@ class FakeGrbl:
             self._state = "Idle"
             self._line_buffer = bytearray()
             self._check_mode = False
+            self._overrides = [100.0, 100.0, 100.0]
+            self.resets += 1
             return self.banner
         if byte == CMD_JOG_CANCEL[0]:
-            if self._state == "Jog":
+            if self._state in ("Jog", "Hold"):
                 self._state = "Idle"
             return b""
+        for index, actions in enumerate((_FEED_ACTIONS, _RAPID_ACTIONS, _SPINDLE_ACTIONS)):
+            action = actions.get(byte)
+            if action is not None:
+                self._apply_override(index, action)
+                return b""
         return b""
+
+    def _apply_override(self, index: int, action: str) -> None:
+        """Update one override percentage, clamped to GRBL's allowed range."""
+        if action.startswith("set_"):
+            value = float(action.removeprefix("set_"))
+        else:
+            step = float(action.rsplit("_", 1)[1])
+            value = self._overrides[index] + (step if "increase" in action else -step)
+        self._overrides[index] = max(10.0, min(200.0, value))
 
     def _status(self) -> str:
         mpos = ",".join(f"{value:.3f}" for value in self._mpos)
         wco = ",".join(f"{value:.3f}" for value in self._wco)
-        return f"<{self._state}|MPos:{mpos}|WCO:{wco}|FS:0.0,0>\r\n"
+        overrides = ",".join(f"{value:.0f}" for value in self._overrides)
+        return (
+            f"<{self._state}|MPos:{mpos}|WCO:{wco}|FS:0.0,0|Ov:{overrides}>\r\n"
+        )
 
     def _handle_line(self, line: str) -> bytes:
         text = line.strip()

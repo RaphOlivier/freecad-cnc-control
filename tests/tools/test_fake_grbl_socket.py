@@ -169,6 +169,50 @@ def test_feed_clock_sends_interpolated_positions(monkeypatch):
     assert conn.sent == [b"ok\r\n"]  # the ack still marks the end of the move
 
 
+def test_feed_hold_pauses_the_pace_until_resume(monkeypatch):
+    tool = load_tool()
+    sleeps: list[float] = []
+    monkeypatch.setattr(tool.time, "sleep", sleeps.append)
+    fake = FakeGrbl()
+    conn = Recorder(fake)
+    events = iter([b"!", b"~"])
+    observed: list[str] = []
+
+    def poll():
+        data = next(events, b"")
+        if data:
+            fake.process(data)
+        observed.append(fake.state)
+
+    tool.handle_data(fake, conn, b"G1 X10 F600\n", clock=tool.FeedClock(), poll=poll)
+
+    assert "Hold" in observed  # the hold is visible while the pace is paused
+    assert fake.state == "Run"  # resume restores motion, the line still owns the ack
+    assert len(sleeps) > 50  # held slices add extra waits
+    assert conn.sent == [b"ok\r\n"]
+
+
+def test_soft_reset_drops_the_remaining_buffered_lines(monkeypatch):
+    tool = load_tool()
+    clock = tool.FeedClock()
+    sleeps: list[float] = []
+    monkeypatch.setattr(tool.time, "sleep", sleeps.append)
+    fake = FakeGrbl()
+    conn = Recorder(fake)
+
+    def poll():
+        if fake.resets == 0:
+            fake.process(b"\x18")
+
+    tool.handle_data(
+        fake, conn, b"G1 X10 F600\nG1 X20 F600\n", clock=clock, poll=poll
+    )
+
+    assert fake.resets == 1
+    assert conn.sent == []  # the reset drops both lines before their ack
+    assert clock.elapsed == 0.0  # modal state restored like GRBL's soft reset
+
+
 def test_poll_realtime_answers_status_during_a_paced_move():
     tool = load_tool()
     fake = FakeGrbl()
