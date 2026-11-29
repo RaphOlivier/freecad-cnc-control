@@ -33,14 +33,16 @@ précise son dossier :
    Ouvre ensuite **Outils → Addon manager**, sélectionne **CNC Control** et
    installe le module. Aucune release, aucun tag et aucun téléchargement de
    ZIP ne sont nécessaires. Redémarre FreeCAD si le gestionnaire le demande.
-   Pour passer à une version déjà installée, utilise le script de la section
-   « Mise à jour d’une installation existante » ci-dessus. Le bouton *Mise à
-   jour* de l’Addon manager n'apparaît pas pour un dépôt personnalisé sans git
-   (voir E10-03 dans `docs/DECISIONS.md`). Le script reste la méthode normale :
-   il remplace le dossier installé et garde une sauvegarde hors du dossier
-   `Mod`, sans toucher à l’entrée du dépôt personnalisé. Si le script échoue,
-   la solution de repli est désinstaller/réinstaller depuis le même dépôt.
-   Vérifie la version `0.0.12` après mise à jour.
+   Pour passer à une version déjà installée, le script de la section
+   « Mise à jour d’une installation existante » remplace les fichiers et garde
+   une sauvegarde hors du dossier `Mod`. Le bouton *Mise à jour* de l’Addon
+   manager n'apparaît pas pour un dépôt personnalisé sans git (voir E10-03 dans
+   `docs/DECISIONS.md`). Sur l’installation snap du propriétaire, le panneau est
+   resté figé sur l’ancien code après le script : la désinstallation puis la
+   réinstallation depuis le même dépôt ont été nécessaires pour recharger
+   l’atelier. Utilise donc directement cette méthode si les nouveaux contrôles
+   n’apparaissent pas après un redémarrage complet de FreeCAD. Vérifie la
+   version `0.0.12` après mise à jour.
 2. Sélectionne **CNC Control** dans le sélecteur d’ateliers. Résultat attendu :
    l’icône et le libellé apparaissent, et un panneau ancré nommé
    **CNC Control** s’ouvre à droite de la vue 3D.

@@ -6,19 +6,21 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
 
 ## Préparation
 
-1. Ferme FreeCAD, puis depuis la racine du dépôt lance :
+1. Ferme FreeCAD. Le script ci-dessous remplace les fichiers installés et
+   conserve une sauvegarde hors du dossier `Mod` :
 
    ```sh
    bash tools/update_installed_addon.sh
    ```
 
-   Confirme la mise à jour, puis redémarre FreeCAD. Vérifie que la version
-   installée est bien `0.0.12`. Le script remplace directement le dossier
-   installé et conserve une sauvegarde hors du dossier `Mod` ; il ne modifie
-   pas l’entrée du dépôt personnalisé dans les préférences. Le bouton
-   *Mise à jour* de l’Addon manager n’apparaît pas pour un dépôt personnalisé
-   sans git (voir E10-03) ; si le script échoue, la solution de repli reste
-   désinstaller/réinstaller depuis le même dépôt.
+   Sur l’installation snap du propriétaire, le panneau est resté figé sur
+   l’ancien code après ce script, alors que les fichiers sur le disque étaient
+   bien à jour. La méthode qui a fonctionné est la désinstallation puis la
+   réinstallation depuis le même dépôt personnalisé (sans release, tag ou ZIP),
+   suivie d’un redémarrage complet de FreeCAD. Le bouton *Mise à jour* de
+   l’Addon manager n’apparaît pas pour un dépôt personnalisé sans git
+   (voir E10-03). Vérifie la version `0.0.12` et la présence du bouton
+   **Connect fake GRBL** dans le panneau.
 
 2. Crée une pièce très simple (par exemple un carré de 40 × 40 mm) avec un Job
    CAM à une seule opération peu profonde, comme en procédure 02. Garde une vue

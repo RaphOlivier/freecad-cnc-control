@@ -129,3 +129,4 @@ success=1
 echo "CNC Control $new_version installed."
 echo "Previous installation kept at: $backup_dir"
 echo "Restart FreeCAD before using the workbench."
+echo "If the panel still shows the old controls, uninstall and reinstall the add-on from the custom repository: FreeCAD may keep the previous workbench registration cached."
