@@ -2,8 +2,14 @@
 
 Only this module imports FreeCAD modules. The command conversion itself lives
 in :mod:`core.cam_post`, which stays free of FreeCAD and Qt. Verified against
-FreeCAD 1.1.4: ``job.Operations.Group``, ``PathUtil.activeForOp``,
-``obj.Path.Commands``, ``Command.Name`` and ``Command.Parameters``.
+FreeCAD 1.1.4: ``job.Operations.Group``, ``obj.InList``,
+``PathUtil.activeForOp``, ``obj.Path.Commands``, ``Command.Name`` and
+``Command.Parameters``.
+
+FreeCAD 1.1.4 keeps ``PathUtils`` in the legacy ``PathScripts`` package, so a
+bare ``import PathUtils`` fails from an add-on. The Job is resolved by walking
+the document's ``InList`` links instead, which is the same traversal used by
+``PathScripts.PathUtils.findParentJob``.
 """
 
 from freecad.cnc_control.core.cam_post import (
@@ -14,11 +20,32 @@ from freecad.cnc_control.core.cam_post import (
 )
 
 
-def _find_parent_job(obj):
-    """Resolve the Job that owns a selected CAM object (FreeCAD API)."""
-    import PathUtils  # type: ignore[import-not-found]
+def _looks_like_job(obj) -> bool:
+    """True when obj exposes a CAM Job's Operations group."""
+    operations = getattr(obj, "Operations", None)
+    return operations is not None and hasattr(operations, "Group")
 
-    return PathUtils.findParentJob(obj)
+
+def _find_parent_job(obj, _seen=None):
+    """Resolve the Job that owns a selected CAM object.
+
+    Walks ``InList`` parents recursively, including the ``Operations`` group
+    between an operation and its Job. Cycles in the document graph are ignored.
+    """
+    if obj is None:
+        return None
+    if _seen is None:
+        _seen = set()
+    if id(obj) in _seen:
+        return None
+    _seen.add(id(obj))
+    if _looks_like_job(obj):
+        return obj
+    for parent in getattr(obj, "InList", ()) or ():
+        found = _find_parent_job(parent, _seen)
+        if found is not None:
+            return found
+    return None
 
 
 def _is_active(op) -> bool:

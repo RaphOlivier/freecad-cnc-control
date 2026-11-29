@@ -1,5 +1,6 @@
 """FreeCAD CAM adapter tests with fake Path objects (no FreeCAD needed)."""
 
+import builtins
 import sys
 import types
 from types import SimpleNamespace
@@ -39,6 +40,38 @@ def install_fake_gui(monkeypatch, objects) -> None:
         getSelectionEx=lambda: [SimpleNamespace(Object=obj) for obj in objects]
     )
     monkeypatch.setitem(sys.modules, "FreeCADGui", gui)
+
+
+def test_find_parent_job_walks_inlist_to_the_job(qapp):
+    job = FakeJob([])
+    operations_group = SimpleNamespace(InList=[job])
+    operation = SimpleNamespace(InList=[operations_group])
+
+    assert cam_adapter._find_parent_job(operation) is job
+    assert cam_adapter._find_parent_job(job) is job
+
+
+def test_find_parent_job_ignores_cycles_and_non_cam_objects(qapp):
+    first = SimpleNamespace(InList=[])
+    second = SimpleNamespace(InList=[first])
+    first.InList = [second]
+
+    assert cam_adapter._find_parent_job(first) is None
+
+
+def test_selected_job_does_not_import_legacy_pathutils(qapp, monkeypatch):
+    real_import = builtins.__import__
+
+    def guarded_import(name, *args, **kwargs):
+        if name == "PathUtils":
+            raise AssertionError("the legacy PathUtils import must not be used")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", guarded_import)
+    job = FakeJob([])
+    install_fake_gui(monkeypatch, [job])
+
+    assert cam_adapter.selected_job() is job
 
 
 def test_post_process_selected_job_reads_active_operations(qapp, monkeypatch):
