@@ -6,9 +6,11 @@ le dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matérie
 
 ## Préparation
 
-1. Mets le module à jour depuis *Outils → Addon manager* (dépôt personnalisé
-   `https://github.com/RaphOlivier/freecad-cnc-control`, branche `main`), puis
-   redémarre FreeCAD. Tu avais installé E9 avant l’ajout du bouton d’envoi.
+1. Désinstalle puis réinstalle le module depuis *Outils → Addon manager*
+   (dépôt personnalisé `https://github.com/RaphOlivier/freecad-cnc-control`,
+   branche `main`), puis redémarre FreeCAD. Le bouton *Mise à jour* n'est pas
+   disponible pour un dépôt personnalisé dans FreeCAD 1.1.4 (voir E10-03) ;
+   vérifie que la version installée est bien `0.0.6`.
 2. Dans FreeCAD, crée une pièce très simple (par exemple un carré de 40 × 40 mm)
    et un Job CAM avec une seule opération peu profonde. Le but est d’avoir un
    Job fabriqué, pas d’usiner quelque chose.
@@ -26,8 +28,8 @@ le dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matérie
    puis clique sur **Envoyer le Job CAM sélectionné** dans le panneau, ou sur
    *CNC → Send selected CAM Job* dans le menu de l’atelier. Si le journal
    affiche encore `job_failed: No module named 'PathUtils'`, la version
-   installée est antérieure à `0.0.5` : mets le module à jour puis redémarre
-   FreeCAD.
+   installée est antérieure à `0.0.5` : désinstalle puis réinstalle le module
+   (voir procédure 01), puis redémarre FreeCAD.
 6. Résultat attendu : une boîte de confirmation affiche le nom de l’opération,
    le nombre de lignes et les avertissements éventuels. Clique d’abord sur
    **Annuler** : aucun précontrôle n’est envoyé au faux GRBL et le journal
