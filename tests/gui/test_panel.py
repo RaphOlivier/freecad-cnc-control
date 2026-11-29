@@ -306,6 +306,18 @@ def test_job_progress_and_work_position_drive_the_overlay(qapp):
     assert "2/4" in panel.progress_value.text()
 
 
+def test_status_polling_speeds_up_during_a_stream(qapp):
+    panel, _bridge = make_panel(qapp)
+
+    assert panel._status_timer.interval() == 500
+    panel.on_event({"event": "stream_progress", "line": 1, "acked": 1, "total": 2})
+    assert panel._status_timer.interval() == 100
+    panel.on_event({"event": "stream_done", "acked": 2, "total": 2})
+    assert panel._status_timer.interval() == 500
+    panel.on_event({"event": "disconnected"})
+    assert panel._status_timer.interval() == 500
+
+
 def test_overlay_is_optional_for_the_panel(qapp):
     panel, _bridge = make_panel(qapp)
 

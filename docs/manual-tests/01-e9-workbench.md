@@ -37,7 +37,7 @@ précise son dossier :
    « Mise à jour d’une installation existante » ci-dessus. Le bouton *Mise à
    jour* de l’Addon manager n'apparaît pas pour un dépôt personnalisé sans git
    (voir E10-03 dans `docs/DECISIONS.md`) ; la solution de repli reste
-   désinstaller/réinstaller depuis le même dépôt. Vérifie la version `0.0.9`
+   désinstaller/réinstaller depuis le même dépôt. Vérifie la version `0.0.10`
    après mise à jour.
 2. Sélectionne **CNC Control** dans le sélecteur d’ateliers. Résultat attendu :
    l’icône et le libellé apparaissent, et un panneau ancré nommé

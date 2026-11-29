@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from freecad.cnc_control.testing.fake_grbl import FakeGrbl
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "tools" / "fake_grbl_socket.py"
 
@@ -17,38 +19,73 @@ def load_tool():
     return module
 
 
-class Recorder:
-    """Minimal stand-in for a connected socket."""
+class Controller:
+    """Minimal stand-in recording the chunks fed to the fake controller."""
 
     def __init__(self) -> None:
+        self.chunks: list[bytes] = []
+
+    def process(self, data: bytes) -> bytes:
+        self.chunks.append(data)
+        return b"ok\r\n" * data.count(b"\n")
+
+
+class Recorder:
+    """Minimal stand-in for a connected socket, with status snapshots."""
+
+    def __init__(self, fake=None) -> None:
         self.sent: list[bytes] = []
+        self.statuses: list[str] = []
+        self.fake = fake
 
     def sendall(self, data: bytes) -> None:
         self.sent.append(data)
+        if self.fake is not None:
+            self.statuses.append(self.fake._status())
 
 
-def test_responses_are_sent_in_one_chunk_by_default(monkeypatch):
+def test_chunk_is_processed_at_once_by_default(monkeypatch):
     tool = load_tool()
     sleeps: list[float] = []
     monkeypatch.setattr(tool.time, "sleep", sleeps.append)
+    fake = Controller()
     conn = Recorder()
 
-    tool.send_responses(conn, b"ok\r\nok\r\n")
+    tool.handle_data(fake, conn, b"G0 X1\nG0 Y2\n")
 
+    assert fake.chunks == [b"G0 X1\nG0 Y2\n"]
     assert conn.sent == [b"ok\r\nok\r\n"]
     assert sleeps == []
 
 
-def test_delay_paces_each_response(monkeypatch):
+def test_delay_applies_motion_one_line_at_a_time(monkeypatch):
     tool = load_tool()
     sleeps: list[float] = []
     monkeypatch.setattr(tool.time, "sleep", sleeps.append)
-    conn = Recorder()
+    fake = FakeGrbl()
+    conn = Recorder(fake)
 
-    tool.send_responses(conn, b"ok\r\nok\r\nok\r\n", 0.05)
+    tool.handle_data(fake, conn, b"G0 X1\nG0 Y2\n", 0.05)
 
-    assert conn.sent == [b"ok\r\n"] * 3
-    assert sleeps == [0.05] * 3
+    assert sleeps == [0.05, 0.05]
+    assert conn.sent == [b"ok\r\n", b"ok\r\n"]
+    assert "MPos:1.000,0.000" in conn.statuses[0]
+    assert "MPos:1.000,2.000" in conn.statuses[1]
+
+
+def test_realtime_bytes_are_not_delayed(monkeypatch):
+    tool = load_tool()
+    sleeps: list[float] = []
+    monkeypatch.setattr(tool.time, "sleep", sleeps.append)
+    fake = FakeGrbl()
+    conn = Recorder(fake)
+
+    tool.handle_data(fake, conn, b"G0 X1\n?", 0.05)
+
+    assert tool.split_requests(b"G0 X1\n?") == [(b"G0 X1\n", True), (b"?", False)]
+    assert sleeps == [0.05]
+    assert len(conn.sent) == 2  # the ok and the status report
+    assert "MPos:" in conn.sent[1].decode()
 
 
 def test_cli_exposes_delay_option():

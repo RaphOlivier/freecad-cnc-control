@@ -5,6 +5,8 @@ from freecad.cnc_control.freecad_adapter.qt import QtCore, QtGui, QtWidgets
 from freecad.cnc_control.gui.dialogs import JobDialogs
 
 _CONTEXT = "CncControl"
+_IDLE_STATUS_INTERVAL_MS = 500
+_STREAM_STATUS_INTERVAL_MS = 100  # the marker follows status reports, not acks
 
 
 def _text(source: str) -> str:
@@ -25,7 +27,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self._job_lines: list[str] | None = None
         self._bridge.event_received.connect(self.on_event)
         self._status_timer = QtCore.QTimer(self)
-        self._status_timer.setInterval(500)
+        self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
         self._status_timer.timeout.connect(self._poll_status)
         self._jog_timer = QtCore.QTimer(self)
         self._jog_timer.setInterval(150)
@@ -278,12 +280,15 @@ class CncControlPanel(QtWidgets.QWidget):
         if kind == "connection_state":
             self.state_value.setText(str(event.get("value", "")))
             if event.get("value") == "disconnected":
+                self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
                 self._status_timer.stop()
         elif kind == "connected":
             self.version_value.setText(str(event.get("version", "")))
+            self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
             self._status_timer.start()
             self._log(_text("Connected"))
         elif kind == "disconnected":
+            self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
             self._status_timer.stop()
             self.machine_state_value.setText("-")
             self.mpos_value.setText("-")
@@ -346,12 +351,15 @@ class CncControlPanel(QtWidgets.QWidget):
                 }
             )
         elif kind == "stream_progress":
+            if self._status_timer.interval() != _STREAM_STATUS_INTERVAL_MS:
+                self._status_timer.setInterval(_STREAM_STATUS_INTERVAL_MS)
             acked = int(event.get("acked", 0))
             total = int(event.get("total", 0))
             self._set_progress_label(acked, total)
             if self._overlay is not None and not event.get("check_mode", False):
                 self._overlay.set_progress(int(event.get("line", 0)))
         elif kind == "stream_done":
+            self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
             self._log(
                 _text("Stream: sent {sent}, acked {acked}, completed {completed}").format(
                     sent=event.get("sent", 0),

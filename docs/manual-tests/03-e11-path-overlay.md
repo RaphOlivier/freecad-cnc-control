@@ -13,7 +13,7 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    ```
 
    Confirme la mise à jour, puis redémarre FreeCAD. Vérifie que la version
-   installée est bien `0.0.9`. Le bouton *Mise à jour* de l’Addon manager
+   installée est bien `0.0.10`. Le bouton *Mise à jour* de l’Addon manager
    n’apparaît pas pour un dépôt personnalisé sans git (voir E10-03) ; la
    solution de repli reste désinstaller/réinstaller depuis le même dépôt.
 
@@ -27,11 +27,12 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    python tools/fake_grbl_socket.py --port 23232 --delay 0.05
    ```
 
-   Le délai de 0,05 s entre chaque réponse du faux contrôleur rend
-   l’avancement visible à l’œil nu. Sans lui, toutes les lignes sont
-   acquittées en quelques millisecondes et le tracé paraît passer
-   directement du gris au vert : ce n’est pas un défaut de l’add-on. Ce
-   réglage ne concerne que cet outil de test, jamais une machine réelle.
+   Le délai de 0,05 s entre chaque ligne du faux contrôleur rend
+   l’avancement visible à l’œil nu : le mouvement simulé et les acquittements
+   avancent ensemble, comme le marqueur. Sans lui, toutes les lignes sont
+   traitées en quelques millisecondes et le tracé paraît passer directement
+   du gris au vert : ce n’est pas un défaut de l’add-on. Ce réglage ne
+   concerne que cet outil de test, jamais une machine réelle.
 
    Laisse cette fenêtre ouverte. Dans le panneau **CNC Control**, choisis
    **Socket**, saisis `127.0.0.1` et `23232`, puis clique sur **Connexion**.
@@ -60,8 +61,9 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    encore d’un seul coup du gris au vert, note le nombre de lignes `N`.
 
 7. Pendant l’envoi, observe le marqueur rouge dans la vue 3D. Il doit suivre la
-   position de travail rapportée par le faux GRBL et se cacher après
-   **Déconnexion**. Le tracé lui-même reste affiché jusqu’au prochain job.
+   position de travail rapportée par le faux GRBL, environ dix fois par
+   seconde pendant le stream, puis se cacher après **Déconnexion**. Le tracé
+   lui-même reste affiché jusqu’au prochain job.
 
 8. Ferme le document, crée un nouveau document et ouvre une vue 3D. Résultat
    attendu : aucun tracé ni marqueur fantôme ne subsiste. Le prochain envoi de
@@ -73,7 +75,7 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
 ## Compte rendu
 
 Rapporte à l’agent : version de FreeCAD, système d’exploitation, version
-`0.0.9`, nombre de lignes `N`, présence et couleurs du tracé, progression du
+`0.0.10`, nombre de lignes `N`, présence et couleurs du tracé, progression du
 compteur, comportement du marqueur, présence ou non d’objets supplémentaires
 dans l’arbre, et toute
 traceback Python dans la vue Rapport. Le tracé est dessiné dans les

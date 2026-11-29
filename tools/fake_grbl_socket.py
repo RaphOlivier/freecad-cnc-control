@@ -3,7 +3,7 @@
 Virtual test tool only: it never opens a serial port and must not be used
 with a real machine. Run it from the repository root, then connect the panel
 with transport ``Socket`` and host/port ``127.0.0.1`` / ``23232``. Use
-``--delay`` to pace responses when watching the 3D path progress.
+``--delay`` to pace both motion and responses when watching the 3D overlay.
 """
 
 from __future__ import annotations
@@ -20,23 +20,39 @@ if __package__ in (None, ""):  # direct invocation from the repository root
 from freecad.cnc_control.testing.fake_grbl import FakeGrbl
 
 
-def send_responses(conn, data: bytes, delay: float = 0.0) -> None:
-    """Send responses, optionally one line at a time with a pacing delay.
+def split_requests(data: bytes) -> list[tuple[bytes, bool]]:
+    """Split a read into lines and immediate real-time bytes.
 
-    The default sends one chunk, which is what automated tests expect. A
-    positive ``delay`` makes a manual run slow enough to watch the path
-    overlay reveal one segment per acknowledged line.
+    The flag is True for newline-terminated lines, which are the requests
+    paced by ``--delay``. Real-time bytes (``?``, ``!``, ``~``) must stay
+    immediate, even when they share a TCP packet with G-code.
+    """
+    parts = data.split(b"\n")
+    requests = [(part + b"\n", True) for part in parts[:-1]]
+    if parts[-1]:
+        requests.append((parts[-1], False))
+    return requests
+
+
+def handle_data(fake, conn, data: bytes, delay: float = 0.0) -> None:
+    """Process one read chunk, applying motion one line at a time if delayed.
+
+    Pacing only the outgoing acknowledgements would make the fake controller
+    jump to the end of a whole TCP packet at once: the path would reveal
+    gradually while the status marker stayed at the start, then jumped to the
+    end. Feeding one line at a time keeps reported WPos in sync with progress.
     """
     if delay <= 0:
-        conn.sendall(data)
+        out = fake.process(data)
+        if out:
+            conn.sendall(out)
         return
-    parts = data.split(b"\r\n")
-    for part in parts[:-1]:
-        time.sleep(delay)
-        conn.sendall(part + b"\r\n")
-    if parts[-1]:
-        time.sleep(delay)
-        conn.sendall(parts[-1])
+    for chunk, is_line in split_requests(data):
+        if is_line:
+            time.sleep(delay)
+        out = fake.process(chunk)
+        if out:
+            conn.sendall(out)
 
 
 def serve(host: str, port: int, delay: float = 0.0) -> None:
@@ -57,9 +73,7 @@ def serve(host: str, port: int, delay: float = 0.0) -> None:
                     data = conn.recv(4096)
                     if not data:
                         break
-                    out = fake.process(data)
-                    if out:
-                        send_responses(conn, out, delay)
+                    handle_data(fake, conn, data, delay)
 
 
 def main() -> None:
@@ -71,7 +85,7 @@ def main() -> None:
         type=float,
         default=0.0,
         metavar="SECONDS",
-        help="seconds between fake responses, e.g. 0.05 to watch path progress",
+        help="seconds between fake motion lines, e.g. 0.05 to watch path progress",
     )
     args = parser.parse_args()
     if args.delay < 0:
