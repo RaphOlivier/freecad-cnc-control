@@ -5,6 +5,24 @@ dev. **Ne pas se connecter à une machine réelle** : cette étape vérifie
 uniquement le chargement de l’atelier et que le panneau n’ouvre aucun lien
 série par lui-même.
 
+## Mise à jour d’une installation existante
+
+Dans FreeCAD 1.1.4, un dépôt personnalisé est installé en ZIP et ne propose
+pas de bouton *Mise à jour*. Pour installer la dernière version de `main` sans
+désinstaller l’add-on à la main, ferme FreeCAD puis lance :
+
+```sh
+cd "/home/raph/Documents/Projet par défaut/freecad-cnc-control"
+bash tools/update_installed_addon.sh
+```
+
+Le script affiche les versions installée et disponible, demande confirmation,
+garde l’ancienne installation dans un dossier `.backup-...` et la restaure
+automatiquement en cas d’échec. Il ne touche ni tes documents FreeCAD ni aucun
+port série. Redémarre FreeCAD ensuite. Si le script ne trouve pas l’add-on,
+précise son dossier :
+`CNC_CONTROL_INSTALL_DIR=/chemin/du/dossier bash tools/update_installed_addon.sh`.
+
 ## Chargement de l’atelier
 
 1. Dans FreeCAD, ouvre **Édition → Préférences → Addon Manager → Dépôts
@@ -13,12 +31,12 @@ série par lui-même.
    Ouvre ensuite **Outils → Addon manager**, sélectionne **CNC Control** et
    installe le module. Aucune release, aucun tag et aucun téléchargement de
    ZIP ne sont nécessaires. Redémarre FreeCAD si le gestionnaire le demande.
-   Pour passer à une version déjà installée, désinstalle **CNC Control** puis
-   réinstalle-le depuis le même dépôt personnalisé, puis redémarre FreeCAD :
-   cela ne touche pas tes documents FreeCAD. Dans FreeCAD 1.1.4, le bouton
-   *Mise à jour* n'apparaît pas pour un dépôt personnalisé sans git (voir
-   E10-03 dans `docs/DECISIONS.md`) : ne cherche pas à l'utiliser. Vérifie la
-   version `0.0.6` après réinstallation.
+   Pour passer à une version déjà installée, utilise le script de la section
+   « Mise à jour d’une installation existante » ci-dessus. Le bouton *Mise à
+   jour* de l’Addon manager n'apparaît pas pour un dépôt personnalisé sans git
+   (voir E10-03 dans `docs/DECISIONS.md`) ; la solution de repli reste
+   désinstaller/réinstaller depuis le même dépôt. Vérifie la version `0.0.7`
+   après mise à jour.
 2. Sélectionne **CNC Control** dans le sélecteur d’ateliers. Résultat attendu :
    l’icône et le libellé apparaissent, et un panneau ancré nommé
    **CNC Control** s’ouvre à droite de la vue 3D.

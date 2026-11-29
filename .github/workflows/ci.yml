@@ -33,6 +33,9 @@ jobs:
         run: pytest tests/gui
         env:
           QT_QPA_PLATFORM: offscreen
+      - name: Add-on update script tests (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: pytest tests/tools
       - name: Style check
         run: ruff check freecad tests tools
       # Integration tests (compiled GRBL simulator) will be added at
