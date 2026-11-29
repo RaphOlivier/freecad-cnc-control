@@ -42,7 +42,9 @@ class JobDialogs:
     def choose_check_mode(self, parent=None) -> bool | None:
         """Return True for check mode, False for a real run, None to cancel."""
         message = _text(
-            "Preflight accepted. Run in GRBL check mode first?"
+            "Safety checks passed. Run in GRBL check mode first?\n\n"
+            "Yes: dry run ($C), the axes will not move.\n"
+            "No: real run, the axes will move."
         )
         answer = QtWidgets.QMessageBox.question(
             parent,

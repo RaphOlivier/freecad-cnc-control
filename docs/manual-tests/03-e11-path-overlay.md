@@ -24,8 +24,14 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
 3. Depuis la racine du dépôt, lance le faux GRBL sur une boucle locale :
 
    ```sh
-   python tools/fake_grbl_socket.py --port 23232
+   python tools/fake_grbl_socket.py --port 23232 --delay 0.05
    ```
+
+   Le délai de 0,05 s entre chaque réponse du faux contrôleur rend
+   l’avancement visible à l’œil nu. Sans lui, toutes les lignes sont
+   acquittées en quelques millisecondes et le tracé paraît passer
+   directement du gris au vert : ce n’est pas un défaut de l’add-on. Ce
+   réglage ne concerne que cet outil de test, jamais une machine réelle.
 
    Laisse cette fenêtre ouverte. Dans le panneau **CNC Control**, choisis
    **Socket**, saisis `127.0.0.1` et `23232`, puis clique sur **Connexion**.
@@ -38,16 +44,20 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    apparaît en gris discret, et le compteur du panneau indique
    `Progress: 0/N`. Aucun nouvel objet n’apparaît dans l’arbre du document.
 
-5. Dans la boîte de confirmation, accepte le job, puis choisis **Oui** pour le
-   mode de vérification (`$C`). Résultat attendu : le compteur augmente, mais
-   le tracé gris reste le seul visible : le mode vérification ne doit jamais
-   faire croire que de la matière a été enlevée.
+5. Dans la boîte de confirmation, accepte le job. Le *Preflight* n’est **pas**
+   le mode vérification : c’est une vérification locale du G-code (limites,
+   commandes refusées) qui ne déplace rien. La boîte suivante propose le mode
+   vérification (`$C`) : choisis **Oui**. Résultat attendu : le compteur
+   augmente ligne par ligne, mais le tracé gris reste le seul visible : le mode
+   vérification ne doit jamais faire croire que de la matière a été enlevée.
 
 6. Relance l’envoi, accepte la confirmation, puis choisis **Non** au mode de
-   vérification et confirme le lancement réel. Résultat attendu : une portion
-   vert clair du trajet apparaît progressivement, dans l’ordre des lignes
-   envoyées, et finit par recouvrir tout le tracé gris quand le stream se
-   termine. Le compteur affiche le nombre de lignes acquittées sur `N`.
+   vérification pour le lancement réel. Résultat attendu : une portion vert
+   clair du trajet apparaît progressivement, dans l’ordre des lignes envoyées,
+   et finit par recouvrir tout le tracé gris quand le stream se termine. Le
+   compteur affiche le nombre de lignes acquittées sur `N`. Avec le délai de
+   l’étape 3, l’avancement doit durer plusieurs secondes ; si le tracé passe
+   encore d’un seul coup du gris au vert, note le nombre de lignes `N`.
 
 7. Pendant l’envoi, observe le marqueur rouge dans la vue 3D. Il doit suivre la
    position de travail rapportée par le faux GRBL et se cacher après
@@ -63,8 +73,9 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
 ## Compte rendu
 
 Rapporte à l’agent : version de FreeCAD, système d’exploitation, version
-`0.0.9`, présence et couleurs du tracé, progression du compteur, comportement
-du marqueur, présence ou non d’objets supplémentaires dans l’arbre, et toute
+`0.0.9`, nombre de lignes `N`, présence et couleurs du tracé, progression du
+compteur, comportement du marqueur, présence ou non d’objets supplémentaires
+dans l’arbre, et toute
 traceback Python dans la vue Rapport. Le tracé est dessiné dans les
 coordonnées programme du G-code : il suppose que le zéro de la pièce
 correspond à l’origine du document FreeCAD. Signale tout décalage visible.
