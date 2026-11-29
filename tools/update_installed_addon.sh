@@ -111,7 +111,11 @@ if [ "${CNC_CONTROL_YES:-0}" != "1" ]; then
     esac
 fi
 
-backup_dir="${INSTALL_DIR}.backup-$(date +%Y%m%d-%H%M%S)"
+# Keep backups out of the Mod directory so the Addon Manager never lists them
+# as separate add-ons.
+backup_root="${XDG_DATA_HOME:-$HOME/.local/share}/freecad-cnc-control/backups"
+mkdir -p -- "$backup_root"
+backup_dir="$backup_root/freecad-cnc-control-$(date +%Y%m%d-%H%M%S)"
 mv -- "$INSTALL_DIR" "$backup_dir"
 swapped=1
 mv -- "$extracted" "$INSTALL_DIR"

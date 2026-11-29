@@ -17,9 +17,11 @@ bash tools/update_installed_addon.sh
 ```
 
 Le script affiche les versions installée et disponible, demande confirmation,
-garde l’ancienne installation dans un dossier `.backup-...` et la restaure
-automatiquement en cas d’échec. Il ne touche ni tes documents FreeCAD ni aucun
-port série. Redémarre FreeCAD ensuite. Si le script ne trouve pas l’add-on,
+garde l’ancienne installation dans
+`~/.local/share/freecad-cnc-control/backups/` (hors du dossier `Mod`, pour ne
+pas l’afficher dans l’Addon manager) et la restaure automatiquement en cas
+d’échec. Il ne touche ni tes documents FreeCAD ni aucun port série. Redémarre
+FreeCAD ensuite. Si le script ne trouve pas l’add-on,
 précise son dossier :
 `CNC_CONTROL_INSTALL_DIR=/chemin/du/dossier bash tools/update_installed_addon.sh`.
 

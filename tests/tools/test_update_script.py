@@ -51,6 +51,7 @@ def run_script(
     env = os.environ.copy()
     env["CNC_CONTROL_INSTALL_DIR"] = str(install)
     env["CNC_CONTROL_ARCHIVE_URL"] = archive.as_uri()
+    env["XDG_DATA_HOME"] = str(archive.parent / "xdg")
     if extra_env:
         env.update(extra_env)
     return subprocess.run(
@@ -64,8 +65,9 @@ def run_script(
     )
 
 
-def backups_of(install: Path) -> list[Path]:
-    return sorted(install.parent.glob(f"{install.name}.backup-*"))
+def backups_of(archive: Path) -> list[Path]:
+    root = archive.parent / "xdg" / "freecad-cnc-control" / "backups"
+    return sorted(root.glob("freecad-cnc-control-*")) if root.is_dir() else []
 
 
 def test_replaces_installation_and_keeps_a_backup(tmp_path: Path):
@@ -81,7 +83,7 @@ def test_replaces_installation_and_keeps_a_backup(tmp_path: Path):
     assert "Downloaded version: 0.0.7" in result.stdout
     assert (install / "new.txt").read_text() == "from the downloaded archive"
     assert not (install / "old.txt").exists()
-    backups = backups_of(install)
+    backups = backups_of(archive)
     assert len(backups) == 1
     assert (backups[0] / "old.txt").exists()
     assert document.read_text() == "a FreeCAD document must not be touched"
@@ -97,7 +99,7 @@ def test_cancelling_leaves_the_installation_untouched(tmp_path: Path):
     assert "Cancelled." in result.stdout
     assert (install / "old.txt").exists()
     assert not (install / "new.txt").exists()
-    assert backups_of(install) == []
+    assert backups_of(archive) == []
 
 
 def test_invalid_archive_restores_the_previous_installation(tmp_path: Path):
@@ -110,7 +112,7 @@ def test_invalid_archive_restores_the_previous_installation(tmp_path: Path):
     assert "no package.xml" in result.stderr
     assert (install / "old.txt").exists()
     assert not (install / "new.txt").exists()
-    assert backups_of(install) == []
+    assert backups_of(archive) == []
 
 
 def test_yes_environment_skips_the_prompt(tmp_path: Path):
@@ -121,7 +123,7 @@ def test_yes_environment_skips_the_prompt(tmp_path: Path):
 
     assert result.returncode == 0, result.stderr
     assert (install / "new.txt").exists()
-    assert len(backups_of(install)) == 1
+    assert len(backups_of(archive)) == 1
 
 
 def test_missing_install_metadata_is_refused(tmp_path: Path):
