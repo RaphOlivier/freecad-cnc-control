@@ -3,115 +3,26 @@
 Virtual test tool only: it never opens a serial port and must not be used
 with a real machine. Run it from the repository root, then connect the panel
 with transport ``Socket`` and host/port ``127.0.0.1`` / ``23232``. Use
-``--delay`` to pace both motion and responses when watching the 3D overlay.
+``--feed-clock`` to pace motion from the G-code's feed words, with the same
+core estimator that supplies the panel's total-time display.
 """
 
 from __future__ import annotations
 
 import argparse
-import math
-import re
 import select
 import socket
 import sys
 import time
-from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
 if __package__ in (None, ""):  # direct invocation from the repository root
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from freecad.cnc_control.core.job_time import DEFAULT_RAPID_MM_MIN
+from freecad.cnc_control.core.job_time import JobClock as FeedClock
 from freecad.cnc_control.testing.fake_grbl import REALTIME_BYTES, FakeGrbl
-
-_AXIS_RE = re.compile(r"([XYZ])\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))", re.IGNORECASE)
-_FEED_RE = re.compile(r"\bF\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))", re.IGNORECASE)
-_MOTION_RE = re.compile(r"^G\s*([013])(?![0-9.])", re.IGNORECASE)
-_DEFAULT_RAPID_MM_MIN = 3000.0
-_DEFAULT_SAMPLE_INTERVAL = 0.02  # 50 position updates per simulated second
-
-
-@dataclass(frozen=True)
-class FeedMove:
-    """One interpolated machine move with its simulated duration."""
-
-    start: tuple[float, float, float]
-    end: tuple[float, float, float]
-    duration: float
-
-
-class FeedClock:
-    """Approximate the duration of each G-code line from F and distance.
-
-    Modal G/G0/G1 and F words are tracked across lines. G20 values are
-    converted to millimetres; rapid moves use a fixed documented rate. Arcs
-    are approximated by the chord between their endpoints, so this clock is
-    for visual comparison with CAM simulation, not for cycle-time accuracy.
-    """
-
-    def __init__(
-        self,
-        rapid_mm_min: float = _DEFAULT_RAPID_MM_MIN,
-        minimum: float = 0.0,
-        sample_interval: float = _DEFAULT_SAMPLE_INTERVAL,
-    ) -> None:
-        self.rapid = rapid_mm_min
-        self.minimum = minimum
-        self.sample_interval = sample_interval
-        self.position = (0.0, 0.0, 0.0)
-        self.feed: float | None = None
-        self.units = 1.0
-        self.last_move: FeedMove | None = None
-
-    def seconds_for(self, data: bytes) -> float:
-        """Return the duration of ``data`` and remember any motion to sample."""
-        text = data.decode(errors="replace").strip().upper()
-        self.last_move = None
-        if "G21" in text:
-            self.units = 1.0
-        elif "G20" in text:
-            self.units = 25.4
-        motion = _MOTION_RE.match(text)
-        found_feed = _FEED_RE.search(text)
-        if found_feed is not None:
-            self.feed = float(found_feed.group(1)) * self.units
-        axes = {
-            letter: float(value) * self.units
-            for letter, value in _AXIS_RE.findall(text)
-        }
-        if motion is None or not axes:
-            return self.minimum
-        start = self.position
-        target = list(start)
-        for index, letter in enumerate("XYZ"):
-            if letter in axes:
-                target[index] = axes[letter]
-        distance = math.dist(start, target)
-        self.position = tuple(target)
-        rate = self.rapid if motion.group(1) == "0" else (self.feed or self.rapid)
-        if rate <= 0:
-            return self.minimum
-        duration = max(self.minimum, distance / rate * 60.0)
-        if duration > 0 and distance > 0:
-            self.last_move = FeedMove(start, self.position, duration)
-        return duration
-
-    def take_move(self) -> FeedMove | None:
-        """Return and clear the motion recorded by the last ``seconds_for``."""
-        move, self.last_move = self.last_move, None
-        return move
-
-    def slices(self, move: FeedMove):
-        """Yield ``(delay, position)`` samples covering one complete move."""
-        count = max(1, math.ceil(move.duration / self.sample_interval))
-        delay = move.duration / count
-        for index in range(1, count + 1):
-            fraction = index / count
-            position = tuple(
-                start + (end - start) * fraction
-                for start, end in zip(move.start, move.end)
-            )
-            yield delay, position
 
 
 def split_requests(data: bytes) -> list[tuple[bytes, bool]]:
@@ -235,9 +146,9 @@ def main() -> None:
     parser.add_argument(
         "--rapid",
         type=float,
-        default=_DEFAULT_RAPID_MM_MIN,
+        default=DEFAULT_RAPID_MM_MIN,
         metavar="MM_PER_MIN",
-        help="rapid rate used by --feed-clock (default: 3000)",
+        help=f"rapid rate used by --feed-clock (default: {DEFAULT_RAPID_MM_MIN:g})",
     )
     args = parser.parse_args()
     if args.delay < 0 or args.rapid <= 0:

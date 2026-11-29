@@ -6,7 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from freecad.cnc_control.testing.fake_grbl import FakeGrbl
+from freecad.cnc_control.core.job_time import DEFAULT_RAPID_MM_MIN, estimate_program
+from freecad.cnc_control.testing.fake_grbl import DEFAULT_SETTINGS, FakeGrbl
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "tools" / "fake_grbl_socket.py"
@@ -106,10 +107,37 @@ def test_feed_clock_uses_distance_and_modal_feed(monkeypatch):
         clock=clock,
     )
 
-    # 10 mm at 600 mm/min is 1 s (50 samples); 10 mm rapid is 0.2 s (10).
-    assert sleeps == [0.0] + [0.02] * 50 + [0.0] + [0.02] * 10
-    assert abs(sum(sleeps) - 1.2) < 1e-9
+    # 10 mm at 600 mm/min is 1 s (50 samples); 10 mm rapid at 500 is 1.2 s
+    # (60 samples), matching the fake GRBL's $110-$112 settings.
+    assert sleeps == [0.0] + [0.02] * 50 + [0.0] + [0.02] * 60
+    assert abs(sum(sleeps) - 2.2) < 1e-9
     assert conn.sent == [b"ok\r\n"] * 4
+
+
+def test_default_rapid_matches_the_fake_controller_settings():
+    assert DEFAULT_RAPID_MM_MIN == float(DEFAULT_SETTINGS["110"])
+    assert DEFAULT_RAPID_MM_MIN == float(DEFAULT_SETTINGS["111"])
+    assert DEFAULT_RAPID_MM_MIN == float(DEFAULT_SETTINGS["112"])
+
+
+def test_pacing_matches_the_job_time_estimate(monkeypatch):
+    tool = load_tool()
+    sleeps: list[float] = []
+    monkeypatch.setattr(tool.time, "sleep", sleeps.append)
+    lines = [
+        "G21",
+        "G90",
+        "G0 X10 Y10",
+        "G2 X20 Y10 I5 J0 F600",
+        "G1 X30 F300",
+        "G4 P0.25",
+    ]
+
+    tool.handle_data(
+        FakeGrbl(), Recorder(), ("\n".join(lines) + "\n").encode(), clock=tool.FeedClock()
+    )
+
+    assert abs(sum(sleeps) - estimate_program(lines).total_seconds) < 1e-9
 
 
 def test_feed_clock_converts_inches_and_applies_a_floor():
