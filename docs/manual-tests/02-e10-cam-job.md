@@ -21,9 +21,13 @@ le dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matérie
 
 ## Envoi du Job
 
-5. Sélectionne le **Job** dans l’arbre du document (pas seulement une
-   opération), puis clique sur **Envoyer le Job CAM sélectionné** dans le
-   panneau, ou sur *CNC → Send selected CAM Job* dans le menu de l’atelier.
+5. Sélectionne le **Job** dans l’arbre du document (sélectionner une
+   opération fonctionne aussi : le Job parent est retrouvé automatiquement),
+   puis clique sur **Envoyer le Job CAM sélectionné** dans le panneau, ou sur
+   *CNC → Send selected CAM Job* dans le menu de l’atelier. Si le journal
+   affiche encore `job_failed: No module named 'PathUtils'`, la version
+   installée est antérieure à `0.0.5` : mets le module à jour puis redémarre
+   FreeCAD.
 6. Résultat attendu : une boîte de confirmation affiche le nom de l’opération,
    le nombre de lignes et les avertissements éventuels. Clique d’abord sur
    **Annuler** : aucun précontrôle n’est envoyé au faux GRBL et le journal
