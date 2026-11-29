@@ -18,7 +18,7 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    bash tools/update_installed_addon.sh
    ```
 
-   Vérifie la version `0.0.15` et la présence des boutons **Connect fake GRBL**,
+   Vérifie la version `0.0.16` et la présence des boutons **Connect fake GRBL**,
    **Load .nc file…** et **Re-run loaded program** dans le panneau. Chaque bouton
    porte désormais une icône ; les axes X/Y/Z du jog sont colorés en rouge/vert/
    bleu comme sur les senders classiques.
@@ -148,18 +148,36 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
     de connexion, temps réel, overrides, jog et job sont visibles et que leurs
     infobulles fonctionnent.
 
-12. Arrête le faux GRBL avec **Ctrl+C**. Ne sauvegarde rien : le but est aussi
+12. Contrôles de l’audit (toujours sans machine réelle) :
+
+    - Prépare un petit `.nc` contenant une ligne `G1X` suivie de 90 chiffres.
+      Charge-le avec **Load .nc file…** : le preflight doit refuser le job avec
+      un message indiquant plus de 79 caractères après suppression des
+      commentaires et espaces (`error:14`). Rien n’est envoyé au faux GRBL.
+    - Relance un job long sur le faux GRBL, puis interromps l’outil avec
+      **Ctrl+C** pendant l’envoi. Résultat attendu : le journal affiche
+      `link_lost`, l’état passe à **Disconnected**, la ligne
+      `Stream: sent …, acked …, completed False` apparaît, et rien ne repart
+      automatiquement. Une nouvelle connexion est nécessaire ; le job approuvé
+      est effacé.
+    - Pour vérifier la journalisation des erreurs, utilise un `.nc` avec une
+      commande non prise en charge par GRBL (par exemple `G81`) : le journal
+      doit afficher l’`error:` correspondante à la fin du stream, sans laisser
+      le panneau en cours d’envoi.
+
+13. Arrête le faux GRBL avec **Ctrl+C**. Ne sauvegarde rien : le but est aussi
     de vérifier que l’add-on n’a ajouté aucun objet au document.
 
 ## Compte rendu
 
 Rapporte à l’agent : version de FreeCAD, système d’exploitation, version
-`0.0.15`, nombre de lignes `N`, références d’outils et temps CAM affichés,
+`0.0.16`, nombre de lignes `N`, références d’outils et temps CAM affichés,
 présence et couleurs du tracé, progression du compteur, comportement du
 marqueur, surlignage de la ligne active, valeurs des paramètres actifs,
 durée estimée `T` / durée réelle / durée de la simulation CAM, comportement
 de Hold/Resume/Reset/Jog cancel, valeurs d’overrides affichées, résultat du
-chargement du `.nc` exporté, résultat du re-lancement, visibilité des icônes
+chargement du `.nc` exporté, résultat du re-lancement, refus de la ligne trop
+longue, journal `link_lost` après arrêt du faux GRBL, visibilité des icônes
 et infobulles, présence ou non d’objets supplémentaires
 dans l’arbre, et toute traceback Python dans la vue Rapport. Le tracé est dessiné dans les
 coordonnées programme du G-code : il suppose que le zéro de la pièce

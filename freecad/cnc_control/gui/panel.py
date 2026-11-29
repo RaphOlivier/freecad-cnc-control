@@ -720,6 +720,26 @@ class CncControlPanel(QtWidgets.QWidget):
                     completed=event.get("completed", False),
                 )
             )
+            for error in event.get("errors") or []:
+                self._log(
+                    _text("GRBL error {code}: {description}").format(
+                        code=error.get("code", "?"),
+                        description=error.get("description", ""),
+                    )
+                )
+            for alarm in event.get("alarms") or []:
+                self._log(
+                    _text("GRBL alarm {code}: {description}").format(
+                        code=alarm.get("code", "?"),
+                        description=alarm.get("description", ""),
+                    )
+                )
+            if event.get("refused_line"):
+                self._log(
+                    _text("Line {line} is too long for GRBL and was not sent").format(
+                        line=event["refused_line"]
+                    )
+                )
 
     def _on_line_sent(self, event: dict) -> None:
         """Highlight a sent line and start its simulated-time interpolation."""

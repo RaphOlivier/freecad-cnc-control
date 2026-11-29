@@ -38,6 +38,13 @@ _WORD_RE = re.compile(
 _MOTION_CODES = {0: "G0", 1: "G1", 2: "G2", 3: "G3"}
 _PLANE_AXES = {17: (0, 1), 18: (0, 2), 19: (1, 2)}
 _UNSUPPORTED_G = {10, 28, 30, 43, 53, 92}  # offsets, homing moves, probing setup
+# G55..G59 switch the work coordinate system after preflight read the active
+# offset, so the checked bounds would no longer apply. G54 is accepted.
+_WCS_SWITCH_G = {55, 56, 57, 58, 59}
+
+# GRBL 1.1 line buffer: 80 bytes, i.e. at most 79 characters once comments and
+# whitespace are removed (longer lines answer error:14).
+GRBL_MAX_LINE_CHARS = 79
 
 
 @dataclass(frozen=True)
@@ -129,7 +136,22 @@ def _scaled(words: dict[str, float], letters: str, scale: float) -> dict[str, fl
 def _is_unsupported_g(value: float) -> bool:
     """True for commands that can change machine state outside our model."""
     integer = math.floor(value)
-    return integer in _UNSUPPORTED_G or integer == 38  # G38.x probing cycles
+    return (
+        integer in _UNSUPPORTED_G
+        or integer in _WCS_SWITCH_G
+        or integer == 38  # G38.x probing cycles
+    )
+
+
+def sanitize_line(text: str) -> str:
+    """Return the text actually sent to GRBL: no comments, no whitespace.
+
+    GRBL ignores both, but they count against its 128-byte serial buffer and
+    its 80-byte line buffer. The source line (and its number) is kept by the
+    caller for progress, highlighting and the path overlay.
+    """
+    code, _ = _strip_comments(text)
+    return "".join(code.split())
 
 
 def _linear_target(
@@ -321,10 +343,17 @@ def analyze(lines: Iterable[str]) -> GcodeAnalysis:
             if _is_unsupported_g(value):
                 unsupported = True
                 result.unsupported_motion = True
-                result.warnings.append(
-                    f"line {line_number}: G{value:g} can move the machine "
-                    "and is not analysed"
-                )
+                if math.floor(value) in _WCS_SWITCH_G:
+                    result.warnings.append(
+                        f"line {line_number}: G{value:g} selects another work "
+                        "coordinate system; the checked work offset would no "
+                        "longer apply"
+                    )
+                else:
+                    result.warnings.append(
+                        f"line {line_number}: G{value:g} can move the machine "
+                        "and is not analysed"
+                    )
                 continue
             integer = int(value) if value.is_integer() else None
             if integer in _MOTION_CODES:

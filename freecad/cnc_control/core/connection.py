@@ -42,6 +42,11 @@ class GrblConnection:
                 return parsed.version
             # Anything before the banner is ignored.
 
+    @property
+    def is_closed(self) -> bool:
+        """True once the underlying link is closed or lost."""
+        return self._transport.is_closed
+
     def close(self) -> None:
         self._transport.close()
 

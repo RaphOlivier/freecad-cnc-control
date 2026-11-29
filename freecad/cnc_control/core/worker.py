@@ -20,6 +20,7 @@ fresh ``$$`` and status data at stream time; a real run additionally needs
 ``confirmed: true``. Check mode streams need preflight but no confirmation.
 """
 
+import contextlib
 import json
 import math
 import queue
@@ -159,6 +160,7 @@ class Worker:
         while not self._stop.is_set():
             if self._connection is not None:
                 self._pump_realtime()
+                self._check_link()
             try:
                 command = self._commands.get(timeout=0.05)
             except queue.Empty:
@@ -168,6 +170,7 @@ class Worker:
             except Exception as exc:  # noqa: BLE001 - surfaced as an error event
                 self._emit({"event": "error", "code": "internal_error", "message": str(exc)})
                 keep_running = True
+            self._check_link()
             if not keep_running:
                 break
         self._emit({"event": "state", "value": "stopped"})
@@ -191,6 +194,34 @@ class Worker:
 
     def emit_error(self, code: str, **extra) -> None:
         self._emit({"event": "error", "code": code, **extra})
+
+    # --- lost link ----------------------------------------------------------
+
+    def _check_link(self) -> bool:
+        """Detect a closed or lost transport and report it; True if it was lost."""
+        connection = self._connection
+        if connection is None or not connection.is_closed:
+            return False
+        self._link_lost("the link to the controller was closed or lost")
+        return True
+
+    def _link_lost(self, message: str) -> None:
+        """Drop a dead connection so the GUI never shows it as connected.
+
+        No motion is resumed automatically: the user must reconnect and start
+        again (the controller may still be executing buffered moves).
+        """
+        connection, self._connection = self._connection, None
+        if connection is not None:
+            with contextlib.suppress(Exception):  # the link is already dead
+                connection.close()
+        self._approved_job = None
+        self._rejected_job = None
+        self._cancel_event.clear()
+        self._clear_realtime()
+        self._set_state(DISCONNECTED)
+        self.emit_error("link_lost", message=message)
+        self._emit({"event": "disconnected"})
 
     # --- real-time commands -----------------------------------------------
 
@@ -545,7 +576,6 @@ class Worker:
                 return True
             self._emit({"event": "check_mode", "enabled": True})
 
-        result_stream = StreamResult()
         acked = 0
 
         def report_progress(line: int) -> None:
@@ -573,6 +603,7 @@ class Worker:
                 }
             )
 
+        result_stream = StreamResult()
         self._set_state(STREAMING)
         try:
             result_stream = self._connection.stream(
@@ -586,12 +617,15 @@ class Worker:
             )
         except (TimeoutError, ConnectionError) as exc:
             self.emit_error("stream_failed", message=str(exc))
+            if isinstance(exc, ConnectionError):
+                self._link_lost(str(exc))
         finally:
-            self._set_state(CONNECTED)
+            if self._connection is not None:
+                self._set_state(CONNECTED)
             self._approved_job = None
             self._rejected_job = None
             self._cancel_event.clear()
-            if check_mode:
+            if check_mode and self._connection is not None:
                 try:
                     off_response = self._connection.send_line("$C")
                 except (TimeoutError, ConnectionError) as exc:
@@ -616,6 +650,7 @@ class Worker:
                 "check_mode": check_mode,
                 "errors": [_response_payload(e) for e in result_stream.errors],
                 "alarms": [_response_payload(a) for a in result_stream.alarms],
+                "refused_line": result_stream.refused_line,
             }
         )
         return True

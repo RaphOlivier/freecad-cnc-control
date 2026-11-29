@@ -289,6 +289,26 @@ def test_error_event_is_logged(qapp):
     assert "alarm_active" in panel.log_list.item(0).text()
 
 
+def test_stream_done_logs_grbl_responses_and_refused_line(qapp):
+    panel, _bridge = make_panel(qapp)
+    panel.on_event(
+        {
+            "event": "stream_done",
+            "sent": 2,
+            "acked": 1,
+            "completed": False,
+            "errors": [{"code": 20, "description": "unsupported command"}],
+            "alarms": [{"code": 1, "description": "hard limit"}],
+            "refused_line": 7,
+        }
+    )
+    texts = [panel.log_list.item(i).text() for i in range(panel.log_list.count())]
+
+    assert any("GRBL error 20" in text for text in texts)
+    assert any("GRBL alarm 1" in text for text in texts)
+    assert any("Line 7 is too long for GRBL" in text for text in texts)
+
+
 def test_realtime_event_is_logged(qapp):
     panel, _bridge = make_panel(qapp)
     panel.on_event({"event": "realtime", "command": "jog_cancel"})

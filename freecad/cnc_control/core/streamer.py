@@ -6,7 +6,10 @@ sent line, and releases it on each ok/error response. Push messages
 (banner, [MSG:...], status reports) never acknowledge a line. Any error:
 stops sending, then remaining in-flight acknowledgements are drained; any
 ALARM: aborts immediately. A line that can never fit the buffer is never
-sent and ends the stream incomplete.
+sent and ends the stream incomplete, with ``refused_line`` set.
+
+Comments and whitespace are removed before sending (``sanitize_line``); line
+numbers, progress and ``on_sent`` keep referring to the source lines.
 
 Sources: https://github.com/gnea/grbl/wiki/Grbl-v1.1-Interface (streaming
 protocols section).
@@ -17,6 +20,7 @@ import threading
 from collections import deque
 from dataclasses import dataclass, field
 
+from freecad.cnc_control.core.gcode import sanitize_line
 from freecad.cnc_control.core.grbl_protocol import (
     Alarm,
     Error,
@@ -38,6 +42,7 @@ class StreamResult:
     alarms: list[Alarm] = field(default_factory=list)
     completed: bool = False
     cancelled: bool = False
+    refused_line: int | None = None  # 1-based line that can never fit the buffer
 
 
 class CharacterCountingStreamer:
@@ -96,7 +101,11 @@ class CharacterCountingStreamer:
         soon as a line is written, before its acknowledgement arrives.
         """
         result = StreamResult()
-        waiting = deque(enumerate(lines, start=1))
+        # (1-based source number, source text, text actually sent)
+        waiting = deque(
+            (number, text, sanitize_line(text))
+            for number, text in enumerate(lines, start=1)
+        )
         while waiting or self._pending:
             if realtime_queue is not None:
                 while True:
@@ -111,13 +120,16 @@ class CharacterCountingStreamer:
                 result.cancelled = True
                 return result
             if not result.errors and not result.alarms:
-                while waiting and self._can_send(waiting[0][1]):
-                    number, line = waiting.popleft()
-                    self._send(line, number)
+                while waiting and self._can_send(waiting[0][2]):
+                    number, source, wire = waiting.popleft()
+                    self._send(wire, number)
                     result.sent += 1
                     if on_sent is not None:
-                        on_sent(number, line)
-            if waiting and not self._pending and not self._can_send(waiting[0][1]):
+                        on_sent(number, source)
+            if (result.errors or result.alarms) and not self._pending:
+                return result  # error: everything in flight is drained, stop here
+            if waiting and not self._pending and not self._can_send(waiting[0][2]):
+                result.refused_line = waiting[0][0]
                 return result  # head line can never fit: never send it
             try:
                 response = self._transport.read_line(timeout=0.2)
@@ -128,11 +140,14 @@ class CharacterCountingStreamer:
             parsed = parse_line(response)
             if isinstance(parsed, Error):
                 result.errors.append(parsed)
-                self._ack()  # the failed line is acknowledged with error:x
+                if self._pending:
+                    self._ack()  # the failed line is acknowledged with error:x
             elif isinstance(parsed, Alarm):
                 result.alarms.append(parsed)
                 return result  # abort: position may be lost
             elif isinstance(parsed, Ok):
+                if not self._pending:
+                    continue  # stray ok: nothing is waiting for it
                 number = self._ack()
                 result.acked += 1
                 if on_progress is not None:

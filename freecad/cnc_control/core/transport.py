@@ -9,8 +9,11 @@ from abc import ABC, abstractmethod
 from typing import Self
 
 
-class TransportError(Exception):
-    """Transport-level failure (closed, broken connection)."""
+class TransportError(ConnectionError):
+    """Transport-level failure (closed, broken connection).
+
+    A ConnectionError, so the worker handles it like any lost link.
+    """
 
 
 class Transport(ABC):
@@ -130,6 +133,7 @@ class SocketTransport(Transport):
         try:
             self._sock.sendall(data)
         except OSError as exc:
+            self._closed.set()
             raise TransportError(str(exc)) from exc
 
     def read(self) -> bytes | None:
@@ -140,10 +144,12 @@ class SocketTransport(Transport):
                 data = self._sock.recv(4096)
             except TimeoutError:
                 return b""
-            except OSError:
-                return None
+            except OSError as exc:
+                self._closed.set()
+                raise TransportError(str(exc)) from exc
             if not data:
-                return None  # EOF
+                self._closed.set()  # EOF: the peer went away
+                return None
             return data
         return None
 
@@ -262,12 +268,18 @@ class SerialTransport(Transport):
         try:
             self._serial.write(data)
         except Exception as exc:
+            self._closed.set()  # cable pulled or port gone: the link is lost
             raise TransportError(str(exc)) from exc
 
     def read(self) -> bytes | None:
-        if self._serial is None:
+        port = self._serial
+        if port is None:
             return None
-        data = self._serial.read(4096)
+        try:
+            data = port.read(4096)
+        except Exception as exc:
+            self._closed.set()  # e.g. SerialException when a USB cable is pulled
+            raise TransportError(str(exc)) from exc
         if data:
             return data
         return None if self._closed.is_set() else b""

@@ -17,7 +17,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from freecad.cnc_control.core.gcode import GcodeAnalysis
+from freecad.cnc_control.core.gcode import (
+    GRBL_MAX_LINE_CHARS,
+    GcodeAnalysis,
+    sanitize_line,
+)
 
 _MAX_TRAVEL_CODES = ("130", "131", "132")
 _TOLERANCE_MM = 1e-6
@@ -30,6 +34,7 @@ class MachineLimits:
 
     travel: tuple[float, float, float]
     soft_limits_enabled: bool = False
+    homing_enabled: bool = False  # $22: machine position is referenced
 
     @classmethod
     def from_settings(cls, settings: dict[str, float]) -> MachineLimits | None:
@@ -46,13 +51,18 @@ class MachineLimits:
             if number <= 0:
                 return None
             values.append(number)
-        return cls(tuple(values), float(settings.get("20", 0.0)) != 0.0)
+        return cls(
+            tuple(values),
+            float(settings.get("20", 0.0)) != 0.0,
+            float(settings.get("22", 0.0)) != 0.0,
+        )
 
     def as_dict(self) -> dict[str, object]:
         """JSON-ready summary for worker events."""
         return {
             "travel": list(self.travel),
             "soft_limits_enabled": self.soft_limits_enabled,
+            "homing_enabled": self.homing_enabled,
         }
 
 
@@ -106,6 +116,12 @@ def validate_job_lines(lines: Iterable[str]) -> list[str]:
             reasons.append(
                 f"line {number}: forbidden command byte(s) {''.join(forbidden)}"
             )
+            continue
+        if len(sanitize_line(line)) > GRBL_MAX_LINE_CHARS:
+            reasons.append(
+                f"line {number}: longer than {GRBL_MAX_LINE_CHARS} characters "
+                "once comments and spaces are removed (GRBL error:14)"
+            )
     return reasons
 
 
@@ -132,12 +148,25 @@ def check_job(
         for index, axis in enumerate("XYZ"):
             minimum = analysis.bounds.minimum[index] + work_offset[index]
             maximum = analysis.bounds.maximum[index] + work_offset[index]
-            extent = max(abs(minimum), abs(maximum))
-            if extent > limits.travel[index] + _TOLERANCE_MM:
-                reasons.append(
-                    f"{axis} travel {extent:.3f} mm exceeds "
-                    f"{limits.travel[index]:.3f} mm"
-                )
+            travel = limits.travel[index]
+            if limits.homing_enabled:
+                # GRBL 1.1 homed machine space is [-travel, 0] on every axis.
+                if minimum < -travel - _TOLERANCE_MM or maximum > _TOLERANCE_MM:
+                    reasons.append(
+                        f"{axis} machine position {minimum:.3f}..{maximum:.3f} mm "
+                        f"is outside the homed range -{travel:.3f}..0 mm"
+                    )
+            else:
+                extent = max(abs(minimum), abs(maximum))
+                if extent > travel + _TOLERANCE_MM:
+                    reasons.append(
+                        f"{axis} travel {extent:.3f} mm exceeds {travel:.3f} mm"
+                    )
+        if not limits.homing_enabled:
+            warnings.append(
+                "homing is disabled ($22=0): the machine position is not "
+                "referenced, so the travel check is only approximate"
+            )
 
     accepted = not reasons
     return PreflightResult(
