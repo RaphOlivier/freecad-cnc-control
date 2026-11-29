@@ -13,9 +13,12 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    ```
 
    Confirme la mise à jour, puis redémarre FreeCAD. Vérifie que la version
-   installée est bien `0.0.12`. Le bouton *Mise à jour* de l’Addon manager
-   n’apparaît pas pour un dépôt personnalisé sans git (voir E10-03) ; la
-   solution de repli reste désinstaller/réinstaller depuis le même dépôt.
+   installée est bien `0.0.12`. Le script remplace directement le dossier
+   installé et conserve une sauvegarde hors du dossier `Mod` ; il ne modifie
+   pas l’entrée du dépôt personnalisé dans les préférences. Le bouton
+   *Mise à jour* de l’Addon manager n’apparaît pas pour un dépôt personnalisé
+   sans git (voir E10-03) ; si le script échoue, la solution de repli reste
+   désinstaller/réinstaller depuis le même dépôt.
 
 2. Crée une pièce très simple (par exemple un carré de 40 × 40 mm) avec un Job
    CAM à une seule opération peu profonde, comme en procédure 02. Garde une vue

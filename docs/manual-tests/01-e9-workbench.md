@@ -36,9 +36,11 @@ précise son dossier :
    Pour passer à une version déjà installée, utilise le script de la section
    « Mise à jour d’une installation existante » ci-dessus. Le bouton *Mise à
    jour* de l’Addon manager n'apparaît pas pour un dépôt personnalisé sans git
-   (voir E10-03 dans `docs/DECISIONS.md`) ; la solution de repli reste
-   désinstaller/réinstaller depuis le même dépôt. Vérifie la version `0.0.12`
-   après mise à jour.
+   (voir E10-03 dans `docs/DECISIONS.md`). Le script reste la méthode normale :
+   il remplace le dossier installé et garde une sauvegarde hors du dossier
+   `Mod`, sans toucher à l’entrée du dépôt personnalisé. Si le script échoue,
+   la solution de repli est désinstaller/réinstaller depuis le même dépôt.
+   Vérifie la version `0.0.12` après mise à jour.
 2. Sélectionne **CNC Control** dans le sélecteur d’ateliers. Résultat attendu :
    l’icône et le libellé apparaissent, et un panneau ancré nommé
    **CNC Control** s’ouvre à droite de la vue 3D.
