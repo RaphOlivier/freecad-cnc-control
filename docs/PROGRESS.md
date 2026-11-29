@@ -1,4 +1,4 @@
-STATUS: RUNNING
+STATUS: NEEDS_OWNER
 
 # Progress log
 
@@ -59,7 +59,7 @@ E8: end of the communication core; then passation checkpoint #2 before the FreeC
 - 2026-11-28: CI #24 failed on the intermediate commit `1fa4485` (preflight required a work offset that the worker did not yet supply); CI #25 is green on Linux, Windows and macOS for `521aeea`. Final state is green; no force-push or history rewrite was used.
 
 ## Next
-E11: write manual procedure 03, bump `package.xml` to `0.0.9` and ask the owner to validate the overlay in FreeCAD.
+Owner: update to `0.0.9` with `bash tools/update_installed_addon.sh`, restart FreeCAD, then run manual procedure 03 (E11 path overlay). Procedures 01 and 02 remain valid regression checks with this version. Agent resumes with E12 after the owner's feedback.
 - 2026-11-28: E9 step 1: out-of-band real-time bytes (hold/resume/reset/jog_cancel/status_query) and explicit `$J=G91` jog steps in the worker/fake GRBL. 106 passed, 1 skipped, ruff clean.
 - 2026-11-28: E9 step 2: Qt compatibility adapter and injectable FreeCAD host, with offscreen Qt tests in CI; PySide6 added to the dev group per owner approval. 4 GUI tests green locally.
 - 2026-11-28: E9 step 3: Qt worker bridge (events pumped on the GUI thread) and docked panel with connection/status/real-time/fixed and continuous jog. 16 GUI tests green locally.
@@ -83,3 +83,4 @@ E11: write manual procedure 03, bump `package.xml` to `0.0.9` and ask the owner 
 - 2026-11-29: owner confirmed on FreeCAD 1.1.4 that the white background is fixed with `0.0.8` and that the floating-panel movement stopping at the screen edge is normal desktop behaviour, not a defect. E9/E10 are complete; E11 starts.
 - 2026-11-29: E11 step 1: pure `PathProgress` mapping acknowledged lines to path prefixes, `stream_progress` worker events and `wpos` in status events. 120 core/worker tests green, ruff clean.
 - 2026-11-29: E11 step 2: temporary Coin overlay (planned path, revealed prefix, tool marker), document-deletion observer and panel/workbench wiring. 43 headless GUI tests green; no document object is created.
+- 2026-11-29: E11 code complete and `package.xml` bumped to `0.0.9`; French manual procedure 03 written for the owner. Core/worker 120, GUI 43 and tools 5 tests green, ruff clean.
