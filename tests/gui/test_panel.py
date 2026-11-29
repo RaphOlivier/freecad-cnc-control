@@ -37,6 +37,29 @@ def make_panel(qapp):
     return panel, bridge
 
 
+def test_detect_ports_lists_and_selects_without_opening(qapp):
+    bridge = FakeBridge()
+    panel = CncControlPanel(
+        bridge,
+        port_lister=lambda: [
+            ("/dev/ttyUSB0", "USB serial"),
+            ("/dev/ttyACM0", "Modem"),
+        ],
+    )
+
+    panel.detect_ports_button.click()
+    assert panel.detected_ports_combo.count() == 2
+    assert "USB serial" in panel.detected_ports_combo.itemText(0)
+    assert panel.endpoint_edit.text() == "/dev/ttyUSB0"
+
+    panel.detected_ports_combo.setCurrentIndex(1)
+    assert panel.endpoint_edit.text() == "/dev/ttyACM0"
+
+    panel.transport_combo.setCurrentIndex(1)
+    assert panel.detect_ports_button.isHidden()
+    assert panel.detected_ports_combo.isHidden()
+
+
 def test_connect_builds_serial_params(qapp):
     panel, bridge = make_panel(qapp)
     panel.endpoint_edit.setText("loop://")

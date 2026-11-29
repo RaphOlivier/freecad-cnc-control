@@ -219,6 +219,25 @@ class PtyTransport(Transport):
         self._master_fd = None
         self._slave_fd = None
 
+def list_serial_ports() -> list[tuple[str, str]]:
+    """Return ``(device, description)`` pairs without opening any port.
+
+    Enumeration is read-only and safe to call from the GUI. An empty list is
+    returned when pyserial is unavailable or the platform cannot enumerate.
+    """
+    try:
+        from serial.tools import list_ports
+    except Exception:  # noqa: BLE001 - never break the GUI over enumeration
+        return []
+    try:
+        return [
+            (entry.device, entry.description or entry.device)
+            for entry in list_ports.comports()
+        ]
+    except Exception:  # noqa: BLE001 - platform-specific enumeration errors
+        return []
+
+
 class SerialTransport(Transport):
     """Serial transport (pyserial) — the real hardware path.
 

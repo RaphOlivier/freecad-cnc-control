@@ -13,7 +13,7 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    ```
 
    Confirme la mise à jour, puis redémarre FreeCAD. Vérifie que la version
-   installée est bien `0.0.10`. Le bouton *Mise à jour* de l’Addon manager
+   installée est bien `0.0.11`. Le bouton *Mise à jour* de l’Addon manager
    n’apparaît pas pour un dépôt personnalisé sans git (voir E10-03) ; la
    solution de repli reste désinstaller/réinstaller depuis le même dépôt.
 
@@ -75,7 +75,7 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
 ## Compte rendu
 
 Rapporte à l’agent : version de FreeCAD, système d’exploitation, version
-`0.0.10`, nombre de lignes `N`, présence et couleurs du tracé, progression du
+`0.0.11`, nombre de lignes `N`, présence et couleurs du tracé, progression du
 compteur, comportement du marqueur, présence ou non d’objets supplémentaires
 dans l’arbre, et toute
 traceback Python dans la vue Rapport. Le tracé est dessiné dans les

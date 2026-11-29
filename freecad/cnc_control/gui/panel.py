@@ -1,5 +1,6 @@
 """Docked control panel: connection, status, real-time controls and jog."""
 
+from freecad.cnc_control.core.transport import list_serial_ports
 from freecad.cnc_control.freecad_adapter.host import translate
 from freecad.cnc_control.freecad_adapter.qt import QtCore, QtGui, QtWidgets
 from freecad.cnc_control.gui.dialogs import JobDialogs
@@ -18,12 +19,13 @@ class CncControlPanel(QtWidgets.QWidget):
     """Qt panel that only talks to the WorkerBridge."""
 
     def __init__(self, bridge, parent=None, job_source=None, dialogs=None,
-                 overlay=None) -> None:
+                 overlay=None, port_lister=None) -> None:
         super().__init__(parent)
         self._bridge = bridge
         self._job_source = job_source
         self._dialogs = dialogs or JobDialogs()
         self._overlay = overlay
+        self._port_lister = port_lister or list_serial_ports
         self._job_lines: list[str] | None = None
         self._streaming = False
         self._bridge.event_received.connect(self.on_event)
@@ -38,6 +40,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self.setMinimumSize(200, 120)
         self._build_ui()
         self._connect_signals()
+        self._on_transport_changed()
 
     # --- UI construction --------------------------------------------------
 
@@ -73,16 +76,23 @@ class CncControlPanel(QtWidgets.QWidget):
         self.baud_spin = QtWidgets.QSpinBox(connection)
         self.baud_spin.setRange(1200, 921600)
         self.baud_spin.setValue(115200)
+        self.detected_label = QtWidgets.QLabel(_text("Detected"), connection)
+        self.detected_ports_combo = QtWidgets.QComboBox(connection)
+        self.detect_ports_button = QtWidgets.QPushButton(
+            _text("Detect ports"), connection
+        )
         buttons = QtWidgets.QHBoxLayout()
         self.connect_button = QtWidgets.QPushButton(_text("Connect"), connection)
         self.disconnect_button = QtWidgets.QPushButton(_text("Disconnect"), connection)
         buttons.addWidget(self.connect_button)
         buttons.addWidget(self.disconnect_button)
+        buttons.addWidget(self.detect_ports_button)
 
         form.addRow(_text("Transport"), self.transport_combo)
         form.addRow(self.endpoint_label, self.endpoint_edit)
         form.addRow(self.port_label, self.port_spin)
         form.addRow(self.baud_label, self.baud_spin)
+        form.addRow(self.detected_label, self.detected_ports_combo)
         form.addRow(buttons)
         layout.addWidget(connection)
 
@@ -165,6 +175,10 @@ class CncControlPanel(QtWidgets.QWidget):
 
     def _connect_signals(self) -> None:
         self.transport_combo.currentIndexChanged.connect(self._on_transport_changed)
+        self.detect_ports_button.clicked.connect(self.detect_ports)
+        self.detected_ports_combo.currentIndexChanged.connect(
+            self._on_detected_port_selected
+        )
         self.connect_button.clicked.connect(self.connect)
         self.disconnect_button.clicked.connect(self.disconnect)
         self.send_job_button.clicked.connect(self.send_job)
@@ -187,6 +201,28 @@ class CncControlPanel(QtWidgets.QWidget):
         self.port_spin.setVisible(not serial)
         self.baud_label.setVisible(serial)
         self.baud_spin.setVisible(serial)
+        self.detected_label.setVisible(serial)
+        self.detected_ports_combo.setVisible(serial)
+        self.detect_ports_button.setVisible(serial)
+
+    def _on_detected_port_selected(self, index: int) -> None:
+        device = self.detected_ports_combo.itemData(index)
+        if device:
+            self.endpoint_edit.setText(str(device))
+
+    def detect_ports(self) -> None:
+        """Enumerate serial ports without opening any of them."""
+        try:
+            ports = list(self._port_lister())
+        except Exception as exc:  # noqa: BLE001 - report in the journal
+            self._log(f"{_text('Port detection failed')}: {exc}")
+            return
+        self.detected_ports_combo.clear()
+        for device, description in ports:
+            self.detected_ports_combo.addItem(f"{device} - {description}", device)
+        if ports:
+            self.endpoint_edit.setText(ports[0][0])
+        self._log(_text("Detected {count} serial port(s)").format(count=len(ports)))
 
     def connect(self) -> None:
         """Submit a connect command; no transport is opened by the panel."""
