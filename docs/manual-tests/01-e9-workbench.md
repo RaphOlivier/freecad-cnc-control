@@ -42,7 +42,7 @@ précise son dossier :
    réinstallation depuis le même dépôt ont été nécessaires pour recharger
    l’atelier. Utilise donc directement cette méthode si les nouveaux contrôles
    n’apparaissent pas après un redémarrage complet de FreeCAD. Vérifie la
-   version `0.0.12` après mise à jour.
+   version `0.0.13` après mise à jour.
 2. Sélectionne **CNC Control** dans le sélecteur d’ateliers. Résultat attendu :
    l’icône et le libellé apparaissent, et un panneau ancré nommé
    **CNC Control** s’ouvre à droite de la vue 3D.

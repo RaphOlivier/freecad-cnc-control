@@ -114,6 +114,74 @@ def test_current_line_label_follows_sent_code(qapp):
     assert panel.current_line_value.text() == "Current line: -"
 
 
+def _line_format(panel, number):
+    cursor = QtGui.QTextCursor(panel.code_view.document())
+    cursor.movePosition(QtGui.QTextCursor.Start)
+    cursor.movePosition(QtGui.QTextCursor.Down, QtGui.QTextCursor.MoveAnchor, number - 1)
+    cursor.movePosition(QtGui.QTextCursor.EndOfLine, QtGui.QTextCursor.KeepAnchor)
+    return cursor.charFormat().background().color()
+
+
+def test_program_view_shows_all_code_and_marks_the_active_line(qapp):
+    dialogs = FakeDialogs()
+    panel, _bridge, result = make_job_panel(qapp, dialogs)
+
+    panel.send_job()
+
+    assert panel.code_view.isReadOnly() is True
+    assert panel.code_view.toPlainText().splitlines() == result.lines
+    assert _line_format(panel, 1) == _line_format(panel, 3)
+
+    panel.on_event({"event": "stream_line", "line": 3, "code": result.lines[2]})
+
+    active = _line_format(panel, 3)
+    assert active.isValid() is True
+    assert active != _line_format(panel, 1)
+
+    panel.on_event({"event": "stream_done", "acked": 3, "total": 3})
+    assert _line_format(panel, 3) == _line_format(panel, 1)
+
+
+def test_active_parameters_follow_the_sent_code(qapp):
+    panel, _bridge, _result = make_job_panel(qapp, FakeDialogs())
+    panel.send_job()
+
+    assert "G0" in panel.params_value.text()
+    assert "mm" in panel.params_value.text()
+
+    panel.on_event({"event": "stream_line", "line": 3, "code": "G1X1F100"})
+    assert "G1" in panel.params_value.text()
+    assert "F100" in panel.params_value.text()
+
+    standalone, _ = make_panel(qapp)
+    standalone.on_event({"event": "stream_line", "line": 1, "code": "G1 X12 F600"})
+    assert "F600" in standalone.params_value.text()
+
+
+def test_time_progress_shows_total_elapsed_and_remaining(qapp):
+    panel, _bridge, _result = make_job_panel(qapp, FakeDialogs())
+    panel.send_job()
+
+    assert "0.0 / 0.6 s" in panel.time_value.text()
+    assert "remaining 0.6 s" in panel.time_value.text()
+    assert panel.time_bar.value() == 0
+
+    panel.on_event({"event": "stream_line", "line": 3, "code": "G1X1F100"})
+    panel._now = lambda: panel._line_started_at + 0.3
+    panel._tick_time()
+
+    assert "0.3 / 0.6 s" in panel.time_value.text()
+    assert "remaining 0.3 s" in panel.time_value.text()
+    assert 0 < panel.time_bar.value() < panel.time_bar.maximum()
+
+    panel.on_event(
+        {"event": "stream_done", "acked": 3, "total": 3, "completed": True}
+    )
+    assert "0.6 / 0.6 s" in panel.time_value.text()
+    assert "remaining 0.0 s" in panel.time_value.text()
+    assert panel.time_bar.value() == panel.time_bar.maximum()
+
+
 def test_status_event_updates_labels(qapp):
     panel, _bridge = make_panel(qapp)
     panel.on_event({"event": "connected", "version": "1.1h"})

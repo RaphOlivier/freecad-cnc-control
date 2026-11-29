@@ -10,7 +10,7 @@ le dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matérie
    (dépôt personnalisé `https://github.com/RaphOlivier/freecad-cnc-control`,
    branche `main`), puis redémarre FreeCAD. Le bouton *Mise à jour* n'est pas
    disponible pour un dépôt personnalisé dans FreeCAD 1.1.4 (voir E10-03) ;
-   vérifie que la version installée est bien `0.0.12`.
+   vérifie que la version installée est bien `0.0.13`.
 2. Dans FreeCAD, crée une pièce très simple (par exemple un carré de 40 × 40 mm)
    et un Job CAM avec une seule opération peu profonde. Le but est d’avoir un
    Job fabriqué, pas d’usiner quelque chose.

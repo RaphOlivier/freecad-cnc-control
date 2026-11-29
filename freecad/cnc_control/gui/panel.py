@@ -1,5 +1,8 @@
 """Docked control panel: connection, status, real-time controls and jog."""
 
+import time
+
+from freecad.cnc_control.core.job_time import JobClock, JobEstimate, estimate_program
 from freecad.cnc_control.core.transport import list_serial_ports
 from freecad.cnc_control.freecad_adapter.host import translate
 from freecad.cnc_control.freecad_adapter.qt import QtCore, QtGui, QtWidgets
@@ -10,6 +13,7 @@ _IDLE_STATUS_INTERVAL_MS = 500
 _STREAM_STATUS_INTERVAL_MS = 25  # status reports drive the marker, not acks
 _FAKE_GRBL_HOST = "127.0.0.1"
 _FAKE_GRBL_PORT = 23232
+_TIME_UPDATE_INTERVAL_MS = 100
 
 
 def _text(source: str) -> str:
@@ -29,11 +33,24 @@ class CncControlPanel(QtWidgets.QWidget):
         self._overlay = overlay
         self._port_lister = port_lister or list_serial_ports
         self._job_lines: list[str] | None = None
+        self._estimate: JobEstimate | None = None
         self._streaming = False
+        self._live_clock = JobClock()
+        self._total_time = 0.0
+        self._elapsed_time = 0.0
+        self._acked_seconds = 0.0
+        self._sent_seconds = 0.0
+        self._line_duration = 0.0
+        self._line_started_at: float | None = None
+        self._active_line: int | None = None
+        self._now = time.monotonic
         self._bridge.event_received.connect(self.on_event)
         self._status_timer = QtCore.QTimer(self)
         self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
         self._status_timer.timeout.connect(self._poll_status)
+        self._time_timer = QtCore.QTimer(self)
+        self._time_timer.setInterval(_TIME_UPDATE_INTERVAL_MS)
+        self._time_timer.timeout.connect(self._tick_time)
         self._jog_timer = QtCore.QTimer(self)
         self._jog_timer.setInterval(150)
         self._jog_timer.timeout.connect(self._continuous_tick)
@@ -170,12 +187,33 @@ class CncControlPanel(QtWidgets.QWidget):
         job_row.addWidget(self.send_job_button)
         job_row.addWidget(self.job_summary)
         job_layout.addLayout(job_row)
-        self.progress_value = QtWidgets.QLabel(_text("Progress: -"), job)
-        self.progress_value.setObjectName("progress_value")
-        job_layout.addWidget(self.progress_value)
         self.current_line_value = QtWidgets.QLabel(_text("Current line: -"), job)
         self.current_line_value.setObjectName("current_line_value")
         job_layout.addWidget(self.current_line_value)
+        self.params_value = QtWidgets.QLabel(_text("Active parameters: -"), job)
+        self.params_value.setObjectName("params_value")
+        job_layout.addWidget(self.params_value)
+        self.progress_value = QtWidgets.QLabel(_text("Progress: -"), job)
+        self.progress_value.setObjectName("progress_value")
+        job_layout.addWidget(self.progress_value)
+        self.time_bar = QtWidgets.QProgressBar(job)
+        self.time_bar.setObjectName("time_bar")
+        self.time_bar.setRange(0, 1000)
+        self.time_bar.setTextVisible(False)
+        job_layout.addWidget(self.time_bar)
+        self.time_value = QtWidgets.QLabel(_text("Time: -"), job)
+        self.time_value.setObjectName("time_value")
+        job_layout.addWidget(self.time_value)
+        self.code_view = QtWidgets.QTextEdit(job)
+        self.code_view.setObjectName("code_view")
+        self.code_view.setReadOnly(True)
+        self.code_view.setLineWrapMode(QtWidgets.QTextEdit.NoWrap)
+        self.code_view.setMaximumHeight(180)
+        font = self.code_view.font()
+        font.setFamily("monospace")
+        self.code_view.setFont(font)
+        job_layout.addWidget(QtWidgets.QLabel(_text("Program"), job))
+        job_layout.addWidget(self.code_view)
         layout.addWidget(job)
 
         self.log_list = QtWidgets.QListWidget(self)
@@ -280,9 +318,21 @@ class CncControlPanel(QtWidgets.QWidget):
             self._log(_text("No CAM Job selected"))
             return
         self._job_lines = list(result.lines)
+        self._estimate = estimate_program(self._job_lines)
+        self._total_time = self._estimate.total_seconds
+        self._live_clock = JobClock()
+        self._acked_seconds = 0.0
+        self._sent_seconds = 0.0
+        self._line_duration = 0.0
+        self._line_started_at = None
+        self._time_timer.stop()
         self.job_summary.setText(", ".join(result.operations) or "-")
         self._set_progress_label(0, len(self._job_lines))
         self._set_current_line(None)
+        self._set_active_parameters(self._live_clock.state.label())
+        self.code_view.setPlainText("\n".join(self._job_lines))
+        self._highlight_line(None)
+        self._set_time(0.0)
         if self._overlay is not None:
             try:
                 self._overlay.set_program(self._job_lines)
@@ -350,6 +400,8 @@ class CncControlPanel(QtWidgets.QWidget):
                 self._streaming = False
                 self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
                 self._status_timer.stop()
+                self._time_timer.stop()
+                self._line_started_at = None
         elif kind == "connected":
             self.version_value.setText(str(event.get("version", "")))
             self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
@@ -359,9 +411,14 @@ class CncControlPanel(QtWidgets.QWidget):
             self._streaming = False
             self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
             self._status_timer.stop()
+            self._time_timer.stop()
+            self._line_started_at = None
+            self._live_clock = JobClock()
             self.machine_state_value.setText("-")
             self.mpos_value.setText("-")
             self._set_current_line(None)
+            self._set_active_parameters(self._live_clock.state.label())
+            self._highlight_line(None)
             if self._overlay is not None:
                 self._overlay.clear_tool_position()
             self._log(_text("Disconnected"))
@@ -425,7 +482,7 @@ class CncControlPanel(QtWidgets.QWidget):
             self._streaming = True
             if self._status_timer.interval() != _STREAM_STATUS_INTERVAL_MS:
                 self._status_timer.setInterval(_STREAM_STATUS_INTERVAL_MS)
-            self._set_current_line(str(event.get("code", "")))
+            self._on_line_sent(event)
         elif kind == "stream_progress":
             self._streaming = True
             if self._status_timer.interval() != _STREAM_STATUS_INTERVAL_MS:
@@ -433,12 +490,27 @@ class CncControlPanel(QtWidgets.QWidget):
             acked = int(event.get("acked", 0))
             total = int(event.get("total", 0))
             self._set_progress_label(acked, total)
+            if self._estimate is not None:
+                count = min(acked, len(self._estimate.lines))
+                last = self._estimate.lines[count - 1] if count else None
+                self._acked_seconds = (
+                    last.elapsed_before + last.seconds if last is not None else 0.0
+                )
+                self._set_time(max(self._elapsed_time, self._acked_seconds))
             if self._overlay is not None and not event.get("check_mode", False):
                 self._overlay.set_progress(int(event.get("line", 0)))
         elif kind == "stream_done":
             self._streaming = False
             self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
+            self._time_timer.stop()
+            self._line_started_at = None
             self._set_current_line(None)
+            self._highlight_line(None)
+            self._set_time(
+                self._total_time
+                if event.get("completed")
+                else max(self._elapsed_time, self._acked_seconds)
+            )
             self._log(
                 _text("Stream: sent {sent}, acked {acked}, completed {completed}").format(
                     sent=event.get("sent", 0),
@@ -446,6 +518,83 @@ class CncControlPanel(QtWidgets.QWidget):
                     completed=event.get("completed", False),
                 )
             )
+
+    def _on_line_sent(self, event: dict) -> None:
+        """Highlight a sent line and start its simulated-time interpolation."""
+        code = str(event.get("code", ""))
+        number = int(event.get("line", 0) or 0)
+        before = self._live_clock.elapsed
+        self._live_clock.seconds_for(code)
+        self._set_active_parameters(self._live_clock.state.label())
+        self._set_current_line(code)
+        self._highlight_line(number if number > 0 else None)
+        timed = None
+        if self._estimate is not None and 1 <= number <= len(self._estimate.lines):
+            timed = self._estimate.lines[number - 1]
+        self._sent_seconds = timed.elapsed_before if timed else before
+        self._line_duration = (
+            timed.seconds if timed else self._live_clock.elapsed - before
+        )
+        self._line_started_at = self._now()
+        if not self._time_timer.isActive():
+            self._time_timer.start()
+        self._tick_time()
+
+    def _tick_time(self) -> None:
+        """Advance the time bar while the current line is being executed."""
+        if self._line_started_at is None:
+            return
+        wall = max(self._now() - self._line_started_at, 0.0)
+        elapsed = self._sent_seconds + min(wall, self._line_duration)
+        self._set_time(max(elapsed, self._acked_seconds))
+
+    def _set_time(self, elapsed: float) -> None:
+        """Show elapsed, total and remaining simulated time."""
+        total = self._total_time
+        elapsed = min(max(elapsed, 0.0), total) if total > 0 else 0.0
+        remaining = max(total - elapsed, 0.0)
+        self._elapsed_time = elapsed
+        self.time_value.setText(
+            _text("Time: {elapsed:.1f} / {total:.1f} s (remaining {remaining:.1f} s)").format(
+                elapsed=elapsed, total=total, remaining=remaining
+            )
+        )
+        fraction = elapsed / total if total > 0 else 0.0
+        self.time_bar.setValue(round(fraction * self.time_bar.maximum()))
+
+    def _set_active_parameters(self, label: str) -> None:
+        self.params_value.setText(
+            _text("Active parameters: {state}").format(state=label)
+        )
+
+    def _format_line(self, number: int, char_format: QtGui.QTextCharFormat,
+                     scroll: bool = False) -> None:
+        """Apply a character format to one line of the read-only program view."""
+        cursor = QtGui.QTextCursor(self.code_view.document())
+        cursor.movePosition(QtGui.QTextCursor.Start)
+        cursor.movePosition(QtGui.QTextCursor.Down, QtGui.QTextCursor.MoveAnchor, number - 1)
+        cursor.movePosition(QtGui.QTextCursor.EndOfLine, QtGui.QTextCursor.KeepAnchor)
+        cursor.setCharFormat(char_format)
+        cursor.clearSelection()
+        if scroll:
+            self.code_view.setTextCursor(cursor)
+
+    def _highlight_line(self, number: int | None) -> None:
+        """Mark one line of the read-only program view without editing it."""
+        document = self.code_view.document()
+        if number == self._active_line:
+            return
+        if (
+            self._active_line is not None
+            and 1 <= self._active_line <= document.blockCount()
+        ):
+            self._format_line(self._active_line, QtGui.QTextCharFormat())
+        self._active_line = number
+        if number is not None and 1 <= number <= document.blockCount():
+            highlight = QtGui.QTextCharFormat()
+            highlight.setBackground(self.palette().color(QtGui.QPalette.Highlight))
+            highlight.setForeground(self.palette().color(QtGui.QPalette.HighlightedText))
+            self._format_line(number, highlight, scroll=True)
 
     def _set_progress_label(self, acked: int, total: int) -> None:
         self.progress_value.setText(
