@@ -17,7 +17,13 @@ import threading
 from collections import deque
 from dataclasses import dataclass, field
 
-from freecad.cnc_control.core.grbl_protocol import Alarm, Error, Ok, parse_line
+from freecad.cnc_control.core.grbl_protocol import (
+    Alarm,
+    Error,
+    Ok,
+    StatusReport,
+    parse_line,
+)
 
 RX_BUFFER_SIZE = 128  # GRBL serial receive buffer, bytes (Interface wiki)
 
@@ -75,6 +81,7 @@ class CharacterCountingStreamer:
         realtime_queue: "queue.Queue[bytes] | None" = None,
         on_realtime=None,
         on_progress=None,
+        on_status=None,
     ) -> StreamResult:
         """Stream lines; returns a StreamResult. Never sends past the buffer.
 
@@ -82,7 +89,8 @@ class CharacterCountingStreamer:
         and written before the next poll, so they never wait for G-code acks.
         ``on_progress`` receives the 1-based source line number for each
         acknowledged line; error lines consume an ack but are not reported as
-        machined progress.
+        machined progress. ``on_status`` receives interleaved status reports,
+        so position queries made during the stream do not wait until its end.
         """
         result = StreamResult()
         waiting = deque(enumerate(lines, start=1))
@@ -124,6 +132,8 @@ class CharacterCountingStreamer:
                 result.acked += 1
                 if on_progress is not None:
                     on_progress(number)
-            # Push messages (welcome, [MSG:...], status) do not acknowledge.
+            elif isinstance(parsed, StatusReport) and on_status is not None:
+                on_status(parsed)
+            # Push messages (welcome, [MSG:...]) do not acknowledge.
         result.completed = not result.errors and not result.alarms
         return result

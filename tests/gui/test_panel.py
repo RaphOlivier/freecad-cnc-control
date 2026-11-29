@@ -318,6 +318,24 @@ def test_status_polling_speeds_up_during_a_stream(qapp):
     assert panel._status_timer.interval() == 500
 
 
+def test_status_queries_use_realtime_bytes_during_a_stream(qapp):
+    panel, bridge = make_panel(qapp)
+
+    panel._poll_status()
+    assert bridge.submitted[-1] == {"cmd": "status"}
+
+    panel.on_event({"event": "stream_progress", "line": 1, "acked": 1, "total": 2})
+    panel._poll_status()
+    assert bridge.submitted[-1] == {
+        "cmd": "realtime",
+        "params": {"command": "status_query"},
+    }
+
+    panel.on_event({"event": "stream_done", "acked": 2, "total": 2})
+    panel._poll_status()
+    assert bridge.submitted[-1] == {"cmd": "status"}
+
+
 def test_overlay_is_optional_for_the_panel(qapp):
     panel, _bridge = make_panel(qapp)
 

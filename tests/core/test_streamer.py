@@ -1,5 +1,6 @@
 """Streamer tests against the fake GRBL over the in-memory transport."""
 
+import queue
 import threading
 
 from freecad.cnc_control.core.streamer import RX_BUFFER_SIZE, CharacterCountingStreamer
@@ -149,6 +150,26 @@ def test_progress_callback_reports_acked_source_line_numbers():
 
         assert result.acked == 3
         assert reported == [1, 2, 3]
+        assert streamer.inflight_bytes == 0
+    finally:
+        conv.cleanup()
+
+
+def test_status_reports_are_forwarded_while_streaming():
+    conv = Conversation()
+    try:
+        reports = []
+        queries: queue.Queue[bytes] = queue.Queue()
+        queries.put(b"?")
+        streamer = CharacterCountingStreamer(conv.client)
+
+        result = streamer.run(
+            ["G0 X1", "G0 Y2"], realtime_queue=queries, on_status=reports.append
+        )
+
+        assert result.acked == 2
+        assert len(reports) == 1
+        assert reports[0].wpos == (0.0, 0.0, 0.0)
         assert streamer.inflight_bytes == 0
     finally:
         conv.cleanup()

@@ -3,6 +3,8 @@
 import threading
 import time
 
+from freecad.cnc_control.core.connection import GrblConnection
+from freecad.cnc_control.core.grbl_protocol import StatusReport
 from freecad.cnc_control.core.transport import MemoryTransport
 from freecad.cnc_control.core.worker import (
     Worker,
@@ -200,6 +202,39 @@ def test_stream_emits_progress_for_each_acked_line():
         assert [event["acked"] for event in progress] == [1, 2, 3]
         assert all(event["total"] == 3 for event in progress)
         assert all(event["check_mode"] is False for event in progress)
+    finally:
+        backend.cleanup()
+        session.shutdown()
+
+
+def test_stream_forwards_status_reports_to_the_gui(monkeypatch):
+    backend = Backend()
+    session = Session({"memory": backend.factory})
+    lines = ["G0 X1", "G0 Y2"]
+    original_stream = GrblConnection.stream
+
+    def stream_with_status(self, lines, **kwargs):
+        callback = kwargs.get("on_status")
+        if callback is not None:
+            callback(
+                StatusReport(
+                    state="Run", mpos=(1.0, 2.0, 0.0), wpos=(1.0, 2.0, 0.0)
+                )
+            )
+        return original_stream(self, lines, **kwargs)
+
+    monkeypatch.setattr(GrblConnection, "stream", stream_with_status)
+    try:
+        session.submit({"cmd": "connect", "params": {"kind": "memory"}})
+        session.wait_event("connected")
+        session.approve(lines)
+        session.submit(
+            {"cmd": "stream", "params": {"confirmed": True, "lines": lines}}
+        )
+        session.wait_event("stream_done")
+
+        statuses = [event for event in session.events if event.get("event") == "status"]
+        assert any(event.get("wpos") == [1.0, 2.0, 0.0] for event in statuses)
     finally:
         backend.cleanup()
         session.shutdown()

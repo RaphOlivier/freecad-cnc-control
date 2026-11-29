@@ -25,6 +25,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self._dialogs = dialogs or JobDialogs()
         self._overlay = overlay
         self._job_lines: list[str] | None = None
+        self._streaming = False
         self._bridge.event_received.connect(self.on_event)
         self._status_timer = QtCore.QTimer(self)
         self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
@@ -236,7 +237,14 @@ class CncControlPanel(QtWidgets.QWidget):
         )
 
     def _poll_status(self) -> None:
-        self._bridge.submit({"cmd": "status"})
+        if self._streaming:
+            # A normal "status" command would sit behind the stream in the
+            # worker queue; GRBL's real-time '?' is answered inside the stream.
+            self._bridge.submit(
+                {"cmd": "realtime", "params": {"command": "status_query"}}
+            )
+        else:
+            self._bridge.submit({"cmd": "status"})
 
     def jog_step(self, axis: str, sign: int) -> None:
         """Submit one explicit incremental jog step."""
@@ -280,6 +288,7 @@ class CncControlPanel(QtWidgets.QWidget):
         if kind == "connection_state":
             self.state_value.setText(str(event.get("value", "")))
             if event.get("value") == "disconnected":
+                self._streaming = False
                 self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
                 self._status_timer.stop()
         elif kind == "connected":
@@ -288,6 +297,7 @@ class CncControlPanel(QtWidgets.QWidget):
             self._status_timer.start()
             self._log(_text("Connected"))
         elif kind == "disconnected":
+            self._streaming = False
             self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
             self._status_timer.stop()
             self.machine_state_value.setText("-")
@@ -320,11 +330,12 @@ class CncControlPanel(QtWidgets.QWidget):
                 )
             )
         elif kind == "realtime":
-            self._log(
-                _text("Real-time: {command}").format(
-                    command=event.get("command", "")
+            if event.get("command") != "status_query":
+                self._log(
+                    _text("Real-time: {command}").format(
+                        command=event.get("command", "")
+                    )
                 )
-            )
         elif kind == "preflight":
             self._log(
                 _text("Preflight: accepted {accepted}, operations {operations}").format(
@@ -351,6 +362,7 @@ class CncControlPanel(QtWidgets.QWidget):
                 }
             )
         elif kind == "stream_progress":
+            self._streaming = True
             if self._status_timer.interval() != _STREAM_STATUS_INTERVAL_MS:
                 self._status_timer.setInterval(_STREAM_STATUS_INTERVAL_MS)
             acked = int(event.get("acked", 0))
@@ -359,6 +371,7 @@ class CncControlPanel(QtWidgets.QWidget):
             if self._overlay is not None and not event.get("check_mode", False):
                 self._overlay.set_progress(int(event.get("line", 0)))
         elif kind == "stream_done":
+            self._streaming = False
             self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
             self._log(
                 _text("Stream: sent {sent}, acked {acked}, completed {completed}").format(

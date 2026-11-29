@@ -379,6 +379,17 @@ class Worker:
         self._emit({"event": "response", **_response_payload(response)})
         return True
 
+    def _emit_status(self, status) -> None:
+        """Forward one status report to the GUI, from polling or streaming."""
+        self._emit(
+            {
+                "event": "status",
+                "state": status.state,
+                "mpos": list(status.mpos) if status.mpos is not None else None,
+                "wpos": list(status.wpos) if status.wpos is not None else None,
+            }
+        )
+
     def _handle_status(self, params: dict) -> bool:
         if self._connection is None:
             self.emit_error("not_connected")
@@ -388,14 +399,7 @@ class Worker:
         except (TimeoutError, ConnectionError):
             self.emit_error("response_timeout", command="status")
             return True
-        self._emit(
-            {
-                "event": "status",
-                "state": status.state,
-                "mpos": list(status.mpos) if status.mpos is not None else None,
-                "wpos": list(status.wpos) if status.wpos is not None else None,
-            }
-        )
+        self._emit_status(status)
         return True
 
     def _handle_settings(self, params: dict) -> bool:
@@ -552,6 +556,7 @@ class Worker:
                     }
                 ),
                 on_progress=report_progress,
+                on_status=self._emit_status,
             )
         except (TimeoutError, ConnectionError) as exc:
             self.emit_error("stream_failed", message=str(exc))
