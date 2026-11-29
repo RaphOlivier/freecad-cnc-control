@@ -3,6 +3,7 @@
 from freecad.cnc_control.freecad_adapter import workbench as workbench_module
 from freecad.cnc_control.freecad_adapter.qt import QtCore, QtGui, QtWidgets
 from tests.gui.test_adapter import FakeHost
+from tests.gui.test_panel import FakeOverlay
 
 
 class FakeBridge(QtCore.QObject):
@@ -67,6 +68,18 @@ def test_workbench_creates_one_dock_and_starts_the_bridge(qapp):
     assert wb._dock is not None
     assert wb._dock.objectName() == "CncControlPanel"
     assert host.added == [wb._dock]
+
+
+def test_workbench_shares_one_overlay_with_the_panel(qapp):
+    overlay = FakeOverlay()
+    wb = workbench_module.CncControlWorkbench(
+        host=FakeHost(), bridge_factory=FakeBridge, overlay_factory=lambda: overlay
+    )
+
+    wb.Activated()
+
+    assert overlay.observed is True
+    assert wb.panel._overlay is overlay
 
 
 def test_register_workbench_uses_freecadgui(monkeypatch):

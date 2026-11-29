@@ -145,6 +145,37 @@ def test_panel_shrinks_and_scrolls_for_bottom_docking(qapp):
     assert scroll.viewport().autoFillBackground() is True
 
 
+class FakeOverlay:
+    """Records what the panel asks the 3D overlay to display."""
+
+    def __init__(self) -> None:
+        self.programs: list[list[str]] = []
+        self.progress: list[int] = []
+        self.positions: list[tuple[float, float, float]] = []
+        self.tool_cleared = 0
+        self.observed = False
+
+    def set_program(self, lines) -> bool:
+        self.programs.append(list(lines))
+        return True
+
+    def set_progress(self, line: int) -> bool:
+        self.progress.append(line)
+        return True
+
+    def set_tool_position(self, point) -> None:
+        self.positions.append(tuple(point))
+
+    def clear_tool_position(self) -> None:
+        self.tool_cleared += 1
+
+    def observe_documents(self) -> None:
+        self.observed = True
+
+    def close(self) -> None:
+        return
+
+
 class FakeDialogs:
     """Deterministic replacement for the Qt job dialogs."""
 
@@ -163,13 +194,13 @@ class FakeDialogs:
         return self.check_mode
 
 
-def make_job_panel(qapp, dialogs):
+def make_job_panel(qapp, dialogs, overlay=None):
     bridge = FakeBridge()
     result = PostResult(
         lines=["G21", "(OP: Pocket)", "G1X1F100"], operations=["Pocket"]
     )
     panel = CncControlPanel(
-        bridge, job_source=lambda: result, dialogs=dialogs
+        bridge, job_source=lambda: result, dialogs=dialogs, overlay=overlay
     )
     return panel, bridge, result
 
@@ -249,3 +280,36 @@ def test_rejected_preflight_prevents_stream(qapp):
     assert dialogs.modes == []
     assert any("X travel exceeds limit" in panel.log_list.item(i).text()
                for i in range(panel.log_list.count()))
+
+
+def test_job_progress_and_work_position_drive_the_overlay(qapp):
+    overlay = FakeOverlay()
+    dialogs = FakeDialogs()
+    panel, _bridge, result = make_job_panel(qapp, dialogs, overlay)
+
+    panel.send_job()
+    panel.on_event(
+        {"event": "stream_progress", "line": 3, "acked": 1,
+         "total": 4, "check_mode": False}
+    )
+    panel.on_event(
+        {"event": "stream_progress", "line": 4, "acked": 2,
+         "total": 4, "check_mode": True}
+    )
+    panel.on_event({"event": "status", "state": "Run", "wpos": [1.0, 2.0, 3.0]})
+    panel.on_event({"event": "disconnected"})
+
+    assert overlay.programs == [result.lines]
+    assert overlay.progress == [3]  # check mode never reveals machined material
+    assert overlay.positions == [(1.0, 2.0, 3.0)]
+    assert overlay.tool_cleared == 1
+    assert "2/4" in panel.progress_value.text()
+
+
+def test_overlay_is_optional_for_the_panel(qapp):
+    panel, _bridge = make_panel(qapp)
+
+    panel.on_event({"event": "stream_progress", "line": 1, "acked": 1, "total": 1})
+    panel.on_event({"event": "status", "state": "Idle", "wpos": [0.0, 0.0, 0.0]})
+
+    assert panel._overlay is None

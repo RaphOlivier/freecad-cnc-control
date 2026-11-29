@@ -15,11 +15,13 @@ def _text(source: str) -> str:
 class CncControlPanel(QtWidgets.QWidget):
     """Qt panel that only talks to the WorkerBridge."""
 
-    def __init__(self, bridge, parent=None, job_source=None, dialogs=None) -> None:
+    def __init__(self, bridge, parent=None, job_source=None, dialogs=None,
+                 overlay=None) -> None:
         super().__init__(parent)
         self._bridge = bridge
         self._job_source = job_source
         self._dialogs = dialogs or JobDialogs()
+        self._overlay = overlay
         self._job_lines: list[str] | None = None
         self._bridge.event_received.connect(self.on_event)
         self._status_timer = QtCore.QTimer(self)
@@ -136,15 +138,20 @@ class CncControlPanel(QtWidgets.QWidget):
         layout.addWidget(jog)
 
         job = QtWidgets.QGroupBox(_text("CAM job"), self)
-        job_layout = QtWidgets.QHBoxLayout(job)
+        job_layout = QtWidgets.QVBoxLayout(job)
+        job_row = QtWidgets.QHBoxLayout()
         self.send_job_button = QtWidgets.QPushButton(
             _text("Send selected CAM Job"), job
         )
         self.send_job_button.setObjectName("send_job_button")
         self.job_summary = QtWidgets.QLabel(_text("No job loaded"), job)
         self.job_summary.setObjectName("job_summary")
-        job_layout.addWidget(self.send_job_button)
-        job_layout.addWidget(self.job_summary)
+        job_row.addWidget(self.send_job_button)
+        job_row.addWidget(self.job_summary)
+        job_layout.addLayout(job_row)
+        self.progress_value = QtWidgets.QLabel(_text("Progress: -"), job)
+        self.progress_value.setObjectName("progress_value")
+        job_layout.addWidget(self.progress_value)
         layout.addWidget(job)
 
         self.log_list = QtWidgets.QListWidget(self)
@@ -213,6 +220,12 @@ class CncControlPanel(QtWidgets.QWidget):
             return
         self._job_lines = list(result.lines)
         self.job_summary.setText(", ".join(result.operations) or "-")
+        self._set_progress_label(0, len(self._job_lines))
+        if self._overlay is not None:
+            try:
+                self._overlay.set_program(self._job_lines)
+            except Exception as exc:  # noqa: BLE001 - display must not block a job
+                self._log(f"{_text('Path overlay unavailable')}: {exc}")
         if not self._dialogs.confirm_job(result, self):
             self._log(_text("CAM job cancelled"))
             return
@@ -274,12 +287,17 @@ class CncControlPanel(QtWidgets.QWidget):
             self._status_timer.stop()
             self.machine_state_value.setText("-")
             self.mpos_value.setText("-")
+            if self._overlay is not None:
+                self._overlay.clear_tool_position()
             self._log(_text("Disconnected"))
         elif kind == "status":
             self.machine_state_value.setText(str(event.get("state", "")))
             mpos = event.get("mpos")
             if mpos is not None:
                 self.mpos_value.setText(", ".join(f"{value:.3f}" for value in mpos))
+            wpos = event.get("wpos")
+            if wpos is not None and self._overlay is not None:
+                self._overlay.set_tool_position(wpos)
         elif kind == "error":
             detail = (
                 event.get("message")
@@ -327,6 +345,12 @@ class CncControlPanel(QtWidgets.QWidget):
                     },
                 }
             )
+        elif kind == "stream_progress":
+            acked = int(event.get("acked", 0))
+            total = int(event.get("total", 0))
+            self._set_progress_label(acked, total)
+            if self._overlay is not None and not event.get("check_mode", False):
+                self._overlay.set_progress(int(event.get("line", 0)))
         elif kind == "stream_done":
             self._log(
                 _text("Stream: sent {sent}, acked {acked}, completed {completed}").format(
@@ -335,6 +359,11 @@ class CncControlPanel(QtWidgets.QWidget):
                     completed=event.get("completed", False),
                 )
             )
+
+    def _set_progress_label(self, acked: int, total: int) -> None:
+        self.progress_value.setText(
+            _text("Progress: {acked}/{total}").format(acked=acked, total=total)
+        )
 
     def _log(self, text: str) -> None:
         self.log_list.addItem(text)

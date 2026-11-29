@@ -11,6 +11,7 @@ from pathlib import Path
 from freecad.cnc_control.freecad_adapter.cam import post_process_selected_job
 from freecad.cnc_control.freecad_adapter.commands import SendJobCommand, command_name
 from freecad.cnc_control.freecad_adapter.host import FreeCADHost, attach_dock, translate
+from freecad.cnc_control.freecad_adapter.path_overlay import PathOverlay
 from freecad.cnc_control.freecad_adapter.qt import QtCore, QtWidgets
 from freecad.cnc_control.gui.panel import CncControlPanel
 from freecad.cnc_control.gui.worker_bridge import WorkerBridge
@@ -62,10 +63,12 @@ class CncControlWorkbench(_WorkbenchBase):
     ToolTip = translate("CncControl", "Drive GRBL 1.1 controllers from FreeCAD")
     Icon = str(_ICON)
 
-    def __init__(self, host=None, bridge_factory=None) -> None:
+    def __init__(self, host=None, bridge_factory=None, overlay_factory=None) -> None:
         super().__init__()
         self._host = host or FreeCADHost()
         self._bridge_factory = bridge_factory or WorkerBridge
+        self._overlay_factory = overlay_factory or PathOverlay
+        self._overlay = None
         self._bridge = None
         self._panel = None
         self._dock = None
@@ -126,8 +129,12 @@ class CncControlWorkbench(_WorkbenchBase):
             return
         self._bridge = self._bridge_factory()
         self._bridge.start()
+        self._overlay = self._overlay_factory()
+        self._overlay.observe_documents()
         self._panel = CncControlPanel(
-            self._bridge, job_source=post_process_selected_job
+            self._bridge,
+            job_source=post_process_selected_job,
+            overlay=self._overlay,
         )
         dock = QtWidgets.QDockWidget(translate("CncControl", "CNC Control"))
         self._dock = attach_dock(self._host, dock, "CncControlPanel")
