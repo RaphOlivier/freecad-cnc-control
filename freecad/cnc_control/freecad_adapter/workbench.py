@@ -36,6 +36,25 @@ def dock_background_color() -> str | None:
     return match.group(1).strip() if match else None
 
 
+class _DockThemeWatcher(QtCore.QObject):
+    """Watch for Qt reparenting the dock into a floating group window.
+
+    Dragging a tabbed dock out of the main window does not emit
+    ``QDockWidget.topLevelChanged``: Qt keeps those docks flagged as docked and
+    moves them into a private ``QDockWidgetGroupWindow``. ``ParentChange`` is
+    the event that actually announces the new top-level container.
+    """
+
+    def __init__(self, owner) -> None:
+        super().__init__()
+        self._owner = owner
+
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        if event.type() in (QtCore.QEvent.ParentChange, QtCore.QEvent.Show):
+            self._owner._apply_floating_theme()
+        return False
+
+
 class CncControlWorkbench(_WorkbenchBase):
     """Minimal workbench that owns the docked control panel."""
 
@@ -50,6 +69,7 @@ class CncControlWorkbench(_WorkbenchBase):
         self._bridge = None
         self._panel = None
         self._dock = None
+        self._theme_watcher = None
         self._command_registered = False
 
     @property
@@ -78,15 +98,13 @@ class CncControlWorkbench(_WorkbenchBase):
             return parent
         return None
 
-    def _on_top_level_changed(self, floating: bool) -> None:
-        """Keep host colours when the dock is docked or floated."""
+    def _apply_floating_theme(self) -> None:
+        """Keep host colours when the dock is docked, floated or regrouped."""
         palette = self._host.main_window().palette()
         self._dock.setPalette(palette)
         self._panel.setPalette(palette)
-        if not floating:
-            return
         container = self._floating_container()
-        if container is None:
+        if container is None or container is self._host.main_window():
             return
         # Qt does not propagate palettes into a newly created top-level window.
         container.setAttribute(QtCore.Qt.WA_WindowPropagation, True)
@@ -95,6 +113,9 @@ class CncControlWorkbench(_WorkbenchBase):
             return
         if not container.objectName():
             container.setObjectName("CncControlFloatingDock")
+        # The group window is a plain QWidget subclass: a name-selector rule is
+        # only painted when styled backgrounds are enabled for it.
+        container.setAttribute(QtCore.Qt.WA_StyledBackground, True)
         container.setStyleSheet(
             f"QWidget#{container.objectName()} {{ background-color: {color}; }}"
         )
@@ -121,7 +142,11 @@ class CncControlWorkbench(_WorkbenchBase):
         palette = self._host.main_window().palette()
         self._dock.setPalette(palette)
         self._panel.setPalette(palette)
-        self._dock.topLevelChanged.connect(self._on_top_level_changed)
+        self._theme_watcher = _DockThemeWatcher(self)
+        self._dock.installEventFilter(self._theme_watcher)
+        self._dock.topLevelChanged.connect(
+            lambda _floating: self._apply_floating_theme()
+        )
         self._register_commands()
         if hasattr(self, "appendToolbar"):  # pragma: no cover - FreeCAD only
             self.appendToolbar("CNC", [command_name()])

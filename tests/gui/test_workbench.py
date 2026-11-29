@@ -134,6 +134,34 @@ def test_tabified_floating_dock_gets_the_freecad_background(qapp):
         app.setStyleSheet(previous)
 
 
+def test_reparented_dock_gets_the_host_background(qapp):
+    """A grouped float reparents the dock instead of emitting topLevelChanged."""
+    app = QtWidgets.QApplication.instance()
+    previous = app.styleSheet()
+    app.setStyleSheet("QDockWidget { background-color: #191919; }")
+    try:
+        host = FakeHost()
+        wb = workbench_module.CncControlWorkbench(
+            host=host, bridge_factory=FakeBridge
+        )
+        wb.Activated()
+
+        # Qt's private QDockWidgetGroupWindow is not exposed to PySide, so a
+        # plain top-level widget reproduces the parent change it performs.
+        group = QtWidgets.QWidget()
+        group.setWindowTitle("Floating group")
+        wb._dock.setParent(group)
+        app.processEvents()
+
+        assert wb._dock.isWindow() is False  # Qt still flags grouped docks as docked
+        assert wb._floating_container() is group
+        assert group.testAttribute(QtCore.Qt.WA_WindowPropagation) is True
+        assert group.testAttribute(QtCore.Qt.WA_StyledBackground) is True
+        assert "#191919" in group.styleSheet()
+    finally:
+        app.setStyleSheet(previous)
+
+
 def test_workbench_registers_send_job_command(qapp, monkeypatch):
     gui = FakeGui()
     monkeypatch.setattr(workbench_module, "_FreeCADGui", gui)
