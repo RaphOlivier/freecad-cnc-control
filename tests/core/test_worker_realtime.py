@@ -105,6 +105,29 @@ def test_realtime_command_bypasses_a_running_stream():
         session.shutdown()
 
 
+def test_feed_hold_reaches_grbl_within_50ms_during_stream():
+    backend = RecordingBackend()
+    session = Session({"memory": backend.factory})
+    try:
+        connect(session)
+        session.approve(["G0 X1"])
+        backend.fake.silence_motion()
+        session.submit({"cmd": "stream", "params": {"confirmed": True, "lines": ["G0 X1"]}})
+        assert wait_state(session, "streaming")
+        started = time.monotonic()
+        session.submit({"cmd": "realtime", "params": {"command": "hold"}})
+        # The write happens synchronously in submit(), so it is already done.
+        elapsed = time.monotonic() - started
+        assert elapsed < 0.05
+        assert backend.recorder is not None
+        assert any(b"!" in w for w in backend.recorder.writes)
+    finally:
+        session.worker.cancel()
+        session.wait_event("stream_done")
+        backend.cleanup()
+        session.shutdown()
+
+
 def test_reset_stops_a_running_stream():
     backend = RecordingBackend()
     session = Session({"memory": backend.factory})
@@ -213,7 +236,7 @@ def test_jog_step_sends_a_jog_line_and_moves_the_fake():
         )
         event = session.wait_event("jog")
         assert event is not None
-        assert event["line"] == "$J=G91 X5 F100"
+        assert event["line"] == "$J=G21G91X5F100"
         response = session.wait_event("response")
         assert response is not None and response["kind"] == "ok"
         assert backend.fake._mpos == (5.0, 0.0, 0.0)

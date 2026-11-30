@@ -68,7 +68,7 @@ class CncControlPanel(QtWidgets.QWidget):
 
     def __init__(self, bridge, parent=None, job_source=None, dialogs=None,
                  overlay=None, port_lister=None, exported_job_source=None,
-                 file_dialog=None) -> None:
+                 file_dialog=None, developer_mode=False) -> None:
         super().__init__(parent)
         self._bridge = bridge
         self._job_source = job_source
@@ -77,6 +77,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self._dialogs = dialogs or JobDialogs()
         self._overlay = overlay
         self._port_lister = port_lister or list_serial_ports
+        self._developer_mode = bool(developer_mode)
         self._job_lines: list[str] | None = None
         self._last_result: PostResult | None = None
         self._estimate: JobEstimate | None = None
@@ -94,6 +95,11 @@ class CncControlPanel(QtWidgets.QWidget):
         self._status_timer = QtCore.QTimer(self)
         self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
         self._status_timer.timeout.connect(self._poll_status)
+        self._heartbeat_timer = QtCore.QTimer(self)
+        self._heartbeat_timer.setInterval(500)
+        self._heartbeat_timer.timeout.connect(
+            lambda: self._bridge.submit({"cmd": "heartbeat"})
+        )
         self._time_timer = QtCore.QTimer(self)
         self._time_timer.setInterval(_TIME_UPDATE_INTERVAL_MS)
         self._time_timer.timeout.connect(self._tick_time)
@@ -102,6 +108,8 @@ class CncControlPanel(QtWidgets.QWidget):
         self._jog_timer.timeout.connect(self._continuous_tick)
         self._jog_axis: str | None = None
         self._jog_sign = 1
+        self._jog_pending = False
+        self._check_mode_warned = False
         self.setMinimumSize(200, 120)
         self._build_ui()
         self._apply_icons()
@@ -168,14 +176,17 @@ class CncControlPanel(QtWidgets.QWidget):
         buttons = QtWidgets.QHBoxLayout()
         self.connect_button = QtWidgets.QPushButton(_text("Connect"), connection)
         self.disconnect_button = QtWidgets.QPushButton(_text("Disconnect"), connection)
-        self.fake_grbl_button = QtWidgets.QPushButton(
-            _text("Connect fake GRBL"), connection
-        )
-        self.fake_grbl_button.setObjectName("fake_grbl_button")
+        self.fake_grbl_button = None
+        if self._developer_mode:
+            self.fake_grbl_button = QtWidgets.QPushButton(
+                _text("Connect fake GRBL"), connection
+            )
+            self.fake_grbl_button.setObjectName("fake_grbl_button")
         buttons.addWidget(self.connect_button)
         buttons.addWidget(self.disconnect_button)
         buttons.addWidget(self.detect_ports_button)
-        buttons.addWidget(self.fake_grbl_button)
+        if self.fake_grbl_button is not None:
+            buttons.addWidget(self.fake_grbl_button)
 
         form.addRow(_text("Transport"), self.transport_combo)
         form.addRow(self.endpoint_label, self.endpoint_edit)
@@ -351,7 +362,6 @@ class CncControlPanel(QtWidgets.QWidget):
             self.detect_ports_button: ("detect_ports", "Detect serial ports"),
             self.connect_button: ("connect", "Open the selected transport"),
             self.disconnect_button: ("disconnect", "Close the link"),
-            self.fake_grbl_button: ("fake_grbl", "Connect to the local fake GRBL"),
             self.hold_button: ("hold", "Feed hold: pause the current program"),
             self.resume_button: ("resume", "Resume after a hold"),
             self.reset_button: (
@@ -370,6 +380,9 @@ class CncControlPanel(QtWidgets.QWidget):
             self.start_job_button: ("resume", "Confirm and start the loaded program"),
             self.rerun_button: ("rerun", "Re-run the loaded program with a new check"),
         }
+        if self.fake_grbl_button is not None:
+            set_button_icon(self.fake_grbl_button, "fake_grbl")
+            self.fake_grbl_button.setToolTip(_text("Connect to the local fake GRBL"))
         for button, (name, tip) in main_icons.items():
             set_button_icon(button, name)
             button.setToolTip(_text(tip))
@@ -392,7 +405,8 @@ class CncControlPanel(QtWidgets.QWidget):
         self.detected_ports_combo.currentIndexChanged.connect(
             self._on_detected_port_selected
         )
-        self.fake_grbl_button.clicked.connect(self.connect_fake_grbl)
+        if self.fake_grbl_button is not None:
+            self.fake_grbl_button.clicked.connect(self.connect_fake_grbl)
         self.connect_button.clicked.connect(self.connect)
         self.disconnect_button.clicked.connect(self.disconnect)
         self.send_job_button.clicked.connect(self.load_cam_job)
@@ -659,6 +673,7 @@ class CncControlPanel(QtWidgets.QWidget):
 
     def jog_step(self, axis: str, sign: int) -> None:
         """Submit one explicit incremental jog step."""
+        self._jog_pending = True
         self._bridge.submit(
             {
                 "cmd": "jog",
@@ -680,16 +695,18 @@ class CncControlPanel(QtWidgets.QWidget):
         self._jog_timer.start()
 
     def _continuous_tick(self) -> None:
-        if self._jog_axis is not None:
-            self.jog_step(self._jog_axis, self._jog_sign)
+        if self._jog_axis is None or self._jog_pending:
+            return
+        self.jog_step(self._jog_axis, self._jog_sign)
 
     def stop_jog(self) -> None:
         """Stop continuous jog with a real-time jog-cancel byte."""
-        if not self._jog_timer.isActive():
-            return
+        had_jog = self._jog_timer.isActive() or self._jog_pending
         self._jog_timer.stop()
         self._jog_axis = None
-        self._bridge.realtime("jog_cancel")
+        self._jog_pending = False
+        if had_jog:
+            self._bridge.realtime("jog_cancel")
 
     # --- event handling ---------------------------------------------------
 
@@ -714,8 +731,11 @@ class CncControlPanel(QtWidgets.QWidget):
             self._streaming = False
             self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
             self._status_timer.stop()
+            self._heartbeat_timer.stop()
             self._time_timer.stop()
             self._line_started_at = None
+            self._jog_pending = False
+            self._check_mode_warned = False
             self._live_clock = JobClock()
             self.machine_state_value.setText("-")
             self.mpos_value.setText("-")
@@ -728,7 +748,16 @@ class CncControlPanel(QtWidgets.QWidget):
                 self._overlay.clear_tool_position()
             self._log(_text("Disconnected"))
         elif kind == "status":
-            self.machine_state_value.setText(str(event.get("state", "")))
+            state = str(event.get("state", ""))
+            self.machine_state_value.setText(state)
+            if state.lower().startswith("check") and not self._check_mode_warned:
+                self._check_mode_warned = True
+                self._log(
+                    _text(
+                        "Controller is in check mode ($C): movements are ignored. "
+                        "Use Reset or $X to exit."
+                    )
+                )
             mpos = event.get("mpos")
             if mpos is not None:
                 self.mpos_value.setText(", ".join(f"{value:.3f}" for value in mpos))
@@ -759,14 +788,18 @@ class CncControlPanel(QtWidgets.QWidget):
                 self._overlay.clear_tool_position()
             self._log(_text("Soft reset: job stopped and GRBL buffers cleared"))
         elif kind == "error":
+            code = event.get("code")
             detail = (
                 event.get("message")
                 or event.get("reasons")
                 or event.get("command")
                 or ""
             )
-            self._log(f"{event.get('code', 'error')}: {detail}")
+            self._log(f"{code}: {detail}")
+            if code in {"response_timeout", "preflight_unavailable"}:
+                self._jog_pending = False
         elif kind == "jog":
+            self._jog_pending = False
             self._log(
                 _text("Jog {axis} {distance} at {feed}").format(
                     axis=event.get("axis", ""),
@@ -813,6 +846,8 @@ class CncControlPanel(QtWidgets.QWidget):
             self._set_job_actions_enabled(False)
             if self._status_timer.interval() != _STREAM_STATUS_INTERVAL_MS:
                 self._status_timer.setInterval(_STREAM_STATUS_INTERVAL_MS)
+            if not self._heartbeat_timer.isActive():
+                self._heartbeat_timer.start()
             self._on_line_sent(event)
         elif kind == "stream_progress":
             self._streaming = True
@@ -834,6 +869,7 @@ class CncControlPanel(QtWidgets.QWidget):
         elif kind == "stream_done":
             self._streaming = False
             self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
+            self._heartbeat_timer.stop()
             self._time_timer.stop()
             self._line_started_at = None
             self._set_job_actions_enabled(True)

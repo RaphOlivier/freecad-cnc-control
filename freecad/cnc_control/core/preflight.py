@@ -119,14 +119,16 @@ def validate_job_lines(lines: Iterable[str], clean: bool = False) -> list[str]:
                 f"line {number}: forbidden command byte(s) {''.join(forbidden)}"
             )
             continue
-        wire = sanitize_line(line) if clean else line
-        if len(wire) > GRBL_MAX_LINE_CHARS:
-            detail = (
-                " once comments and spaces are removed" if clean else ""
-            )
+        useful = sanitize_line(line)
+        if len(useful) > GRBL_MAX_LINE_CHARS:
             reasons.append(
                 f"line {number}: longer than {GRBL_MAX_LINE_CHARS} characters"
-                f"{detail} (GRBL error:14)"
+                " (GRBL error:14)"
+            )
+            continue
+        if not clean and len(line) + 1 > 127:
+            reasons.append(
+                f"line {number}: too long for the serial buffer"
             )
     return reasons
 

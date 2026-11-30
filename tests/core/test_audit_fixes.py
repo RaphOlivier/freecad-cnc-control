@@ -138,10 +138,16 @@ def test_sanitize_line():
 def test_validate_job_lines_checks_the_text_that_will_be_sent():
     long_comment = "(" + "x" * 200 + ")"
     assert validate_job_lines(["G1 X1", long_comment], clean=True) == []
-    reasons = validate_job_lines(["G1 X1", long_comment])
-    assert any("line 2" in r and "error:14" in r for r in reasons)
+    # A long comment is accepted in default mode when it fits the buffer,
+    # because GRBL ignores comments; only the raw serial buffer matters.
+    assert validate_job_lines(["(" + "x" * 100 + ")"]) == []
     reasons = validate_job_lines(["G1X" + "1" * 90])
     assert any("line 1" in r and "error:14" in r for r in reasons)
+    # A raw line that is long but whose useful text is short is refused
+    # because of the serial buffer, not the 79-char GRBL limit.
+    raw_long = "G1 X1 " + "(" + "y" * 120 + ")"
+    reasons = validate_job_lines([raw_long])
+    assert any("line 1" in r and "too long for the serial buffer" in r for r in reasons)
 
 
 def test_worker_checks_raw_line_length_when_cleaning_is_off():
@@ -159,7 +165,7 @@ def test_worker_checks_raw_line_length_when_cleaning_is_off():
         worker.submit(
             {
                 "cmd": "preflight",
-                "params": {"lines": ["(" + "x" * 90 + ")"]},
+                "params": {"lines": ["(" + "x" * 200 + ")"]},
             }
         )
         assert _wait(

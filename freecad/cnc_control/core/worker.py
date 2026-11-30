@@ -28,8 +28,9 @@ import json
 import math
 import queue
 import threading
+import time
 
-from freecad.cnc_control.core.connection import GrblConnection
+from freecad.cnc_control.core.connection import GrblConnection, ResponseDesync
 from freecad.cnc_control.core.gcode import analyze
 from freecad.cnc_control.core.grbl_protocol import (
     CMD_SOFT_RESET,
@@ -103,6 +104,10 @@ class Worker:
         self._state_lock = threading.Lock()
         self._approved_job: tuple[_JobKey, bool] | None = None
         self._rejected_job: tuple[_JobKey, list[str]] | None = None
+        self._jog_generation = 0
+        self._heartbeat_interval: float = 3.0
+        self._last_heartbeat: float = time.monotonic()
+        self._watchdog_fired: bool = False
 
     # --- connection state -------------------------------------------------
 
@@ -139,6 +144,9 @@ class Worker:
         if cmd in _BUSY_REJECT and self.state == STREAMING:
             self.emit_error("busy_streaming", command=cmd)
             return
+        if cmd == "jog":
+            command = dict(command)
+            command["_jog_generation"] = self._jog_generation
         self._commands.put(command)
 
     def cancel(self) -> None:
@@ -167,6 +175,7 @@ class Worker:
             if self._connection is not None:
                 self._pump_realtime()
                 self._check_link()
+                self._check_watchdog()
             try:
                 command = self._commands.get(timeout=0.05)
             except queue.Empty:
@@ -191,6 +200,7 @@ class Worker:
             "settings": self._handle_settings,
             "preflight": self._handle_preflight,
             "stream": self._handle_stream,
+            "heartbeat": self._handle_heartbeat,
         }
         handler = handlers.get(command.get("cmd"))
         if handler is None:
@@ -201,6 +211,12 @@ class Worker:
     def emit_error(self, code: str, **extra) -> None:
         self._emit({"event": "error", "code": code, **extra})
 
+    def _emit_transport_error(self, exc: Exception, default_code: str, **extra) -> None:
+        if isinstance(exc, ResponseDesync):
+            self._emit({"event": "error", "code": "response_desync", "message": str(exc), **extra})
+        else:
+            self._emit({"event": "error", "code": default_code, "message": str(exc), **extra})
+
     # --- lost link ----------------------------------------------------------
 
     def _check_link(self) -> bool:
@@ -210,6 +226,24 @@ class Worker:
             return False
         self._link_lost("the link to the controller was closed or lost")
         return True
+
+    def _check_watchdog(self) -> None:
+        """Feed-hold the machine if the GUI heartbeat stops during a stream."""
+        if self._heartbeat_interval <= 0 or self.state != STREAMING:
+            return
+        if self._watchdog_fired:
+            return
+        if time.monotonic() - self._last_heartbeat <= self._heartbeat_interval:
+            return
+        connection = self._connection
+        if connection is None:
+            return
+        try:
+            connection.send_realtime(REALTIME_COMMANDS["hold"])
+        except Exception:  # noqa: BLE001
+            return
+        self._watchdog_fired = True
+        self._emit({"event": "watchdog_hold"})
 
     def _link_lost(self, message: str) -> None:
         """Drop a dead connection so the GUI never shows it as connected.
@@ -237,10 +271,35 @@ class Worker:
         if command not in REALTIME_COMMANDS:
             self.emit_error("invalid_command", command="realtime")
             return
-        if self._connection is None:
+        connection = self._connection
+        if connection is None:
             self.emit_error("not_connected")
             return
-        self._realtime_queue.put(REALTIME_COMMANDS[command])
+        data = REALTIME_COMMANDS[command]
+        if command == "jog_cancel":
+            self._invalidate_pending_jogs()
+        try:
+            connection.send_realtime(data)
+        except Exception as exc:  # noqa: BLE001 - surfaced as an error event
+            self.emit_error("link_lost", message=str(exc))
+            self._link_lost(str(exc))
+            return
+        self._on_realtime_written(data)
+
+    def _invalidate_pending_jogs(self) -> None:
+        """Purge queued jog steps so cancel cannot be overtaken by them."""
+        self._jog_generation += 1
+        kept = []
+        while True:
+            try:
+                command = self._commands.get_nowait()
+            except queue.Empty:
+                break
+            if command.get("cmd") == "jog":
+                continue
+            kept.append(command)
+        for command in kept:
+            self._commands.put(command)
 
     def _pump_realtime(self) -> None:
         """Write queued real-time bytes from the worker thread only."""
@@ -251,7 +310,7 @@ class Worker:
                 return
             try:
                 self._connection.send_realtime(data)
-            except (TimeoutError, ConnectionError) as exc:
+            except (TimeoutError, ConnectionError, ResponseDesync) as exc:
                 self.emit_error("realtime_failed", message=str(exc))
                 return
             self._on_realtime_written(data)
@@ -305,7 +364,7 @@ class Worker:
             offset = self._connection.work_offset(
                 timeout=params.get("status_timeout") or 2.0
             )
-        except (TimeoutError, ConnectionError) as exc:
+        except (TimeoutError, ConnectionError, ResponseDesync) as exc:
             self.emit_error("preflight_unavailable", message=str(exc))
             return None
         limits = MachineLimits.from_settings(settings)
@@ -382,16 +441,25 @@ class Worker:
             return True
         try:
             parsed = self._connection.send_line(line, timeout=params.get("timeout") or 10.0)
-        except (TimeoutError, ConnectionError):
-            self.emit_error("response_timeout", command="send")
+        except (TimeoutError, ConnectionError, ResponseDesync) as exc:
+            self._emit_transport_error(exc, "response_timeout", command="send")
             return True
         self._emit({"event": "response", **_response_payload(parsed)})
         return True
 
+    @staticmethod
+    def _jog_number(value: float) -> str:
+        """Format a jog number without scientific notation."""
+        text = f"{float(value):.3f}".rstrip("0").rstrip(".")
+        return text or "0"
+
     def _handle_jog(self, params: dict) -> bool:
-        """Run one explicit incremental jog step (``$J=G91``)."""
+        """Run one explicit incremental jog step (``$J=G21G91``)."""
         if self._connection is None:
             self.emit_error("not_connected")
+            return True
+        generation = params.get("_jog_generation")
+        if generation is not None and generation != self._jog_generation:
             return True
         axis = params.get("axis")
         distance = params.get("distance")
@@ -403,22 +471,32 @@ class Worker:
                    for value in (distance, feed)):
             self.emit_error("invalid_command", command="jog")
             return True
+        distance = float(distance)
+        feed = float(feed)
         if distance == 0 or feed <= 0:
+            self.emit_error("invalid_command", command="jog")
+            return True
+        if abs(distance) > 1000 or feed > 10000:
             self.emit_error("invalid_command", command="jog")
             return True
         try:
             status = self._connection.poll_status(timeout=1.0)
-        except (TimeoutError, ConnectionError) as exc:
+        except (TimeoutError, ConnectionError, ResponseDesync) as exc:
             self.emit_error("preflight_unavailable", message=str(exc))
             return True
         if status.state.lower().startswith("alarm"):
             self.emit_error("alarm_active", state=status.state)
             return True
-        line = f"$J=G91 {axis}{distance:g} F{feed:g}"
+        if generation is not None and generation != self._jog_generation:
+            return True
+        line = (
+            f"$J=G21G91{axis}{self._jog_number(distance)}"
+            f"F{self._jog_number(feed)}"
+        )
         try:
             response = self._connection.send_line(line, timeout=params.get("timeout") or 2.0)
-        except (TimeoutError, ConnectionError):
-            self.emit_error("response_timeout", command="jog")
+        except (TimeoutError, ConnectionError, ResponseDesync) as exc:
+            self._emit_transport_error(exc, "response_timeout", command="jog")
             return True
         self._emit(
             {
@@ -452,10 +530,16 @@ class Worker:
             return True
         try:
             status = self._connection.poll_status(timeout=params.get("timeout") or 2.0)
-        except (TimeoutError, ConnectionError):
+        except (TimeoutError, ConnectionError, ResponseDesync):
             self.emit_error("response_timeout", command="status")
             return True
         self._emit_status(status)
+        return True
+
+    def _handle_heartbeat(self, params: dict) -> bool:
+        """Record a GUI heartbeat so the watchdog can detect a frozen UI."""
+        self._last_heartbeat = time.monotonic()
+        self._watchdog_fired = False
         return True
 
     def _handle_settings(self, params: dict) -> bool:
@@ -466,7 +550,7 @@ class Worker:
             settings = self._connection.read_settings(
                 timeout=params.get("timeout") or 10.0
             )
-        except (TimeoutError, ConnectionError):
+        except (TimeoutError, ConnectionError, ResponseDesync):
             self.emit_error("response_timeout", command="settings")
             return True
         limits = MachineLimits.from_settings(settings)
@@ -575,7 +659,7 @@ class Worker:
         if check_mode:
             try:
                 response = self._connection.send_line("$C")
-            except (TimeoutError, ConnectionError) as exc:
+            except (TimeoutError, ConnectionError, ResponseDesync) as exc:
                 self._approved_job = None
                 self._rejected_job = None
                 self.emit_error("check_mode_on_failed", message=str(exc))
@@ -617,6 +701,8 @@ class Worker:
             )
 
         result_stream = StreamResult()
+        self._last_heartbeat = time.monotonic()
+        self._watchdog_fired = False
         self._set_state(STREAMING)
         try:
             result_stream = self._connection.stream(
@@ -629,7 +715,7 @@ class Worker:
                 on_sent=report_sent,
                 clean=clean,
             )
-        except (TimeoutError, ConnectionError) as exc:
+        except (TimeoutError, ConnectionError, ResponseDesync) as exc:
             self.emit_error("stream_failed", message=str(exc))
             if isinstance(exc, ConnectionError):
                 self._link_lost(str(exc))
@@ -642,7 +728,7 @@ class Worker:
             if check_mode and self._connection is not None:
                 try:
                     off_response = self._connection.send_line("$C")
-                except (TimeoutError, ConnectionError) as exc:
+                except (TimeoutError, ConnectionError, ResponseDesync) as exc:
                     self.emit_error("check_mode_off_failed", message=str(exc))
                 else:
                     if isinstance(off_response, Ok):
