@@ -8,6 +8,7 @@ from pathlib import Path
 
 from freecad.cnc_control.core.job_time import DEFAULT_RAPID_MM_MIN, estimate_program
 from freecad.cnc_control.testing.fake_grbl import DEFAULT_SETTINGS, FakeGrbl
+from freecad.cnc_control.testing.fake_grbl_control import apply_command
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "tools" / "fake_grbl_socket.py"
@@ -237,6 +238,31 @@ def test_soft_reset_drops_the_remaining_buffered_lines(monkeypatch):
     assert clock.elapsed == 0.0  # modal state restored like GRBL's soft reset
 
 
+def test_out_of_band_estop_halts_pacing_before_the_next_ack(monkeypatch):
+    tool = load_tool()
+    sleeps: list[float] = []
+    monkeypatch.setattr(tool.time, "sleep", sleeps.append)
+    fake = FakeGrbl()
+    conn = Recorder(fake)
+
+    def poll():
+        if not fake.pacing_stopped:
+            apply_command(fake, "ESTOP")
+
+    tool.handle_data(
+        fake,
+        conn,
+        b"G1 X10 F600\nG1 X20 F600\n",
+        clock=tool.FeedClock(),
+        poll=poll,
+    )
+
+    assert fake.state == "Alarm"
+    assert fake.pacing_stopped is True
+    assert conn.sent == []  # neither line is acknowledged after an E-stop
+    assert sleeps  # the E-stop arrived during a paced move
+
+
 def test_poll_realtime_answers_status_during_a_paced_move():
     tool = load_tool()
     fake = FakeGrbl()
@@ -266,3 +292,4 @@ def test_cli_exposes_feed_clock_options():
     assert "--feed-clock" in result.stdout
     assert "--rapid" in result.stdout
     assert "--error-at" in result.stdout
+    assert "--control-port" in result.stdout

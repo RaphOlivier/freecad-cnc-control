@@ -243,27 +243,19 @@ def test_realtime_buttons_send_out_of_band_commands(qapp):
     panel.hold_button.click()
     panel.resume_button.click()
     panel.reset_button.click()
-    panel.origin_button.click()
     panel.jog_cancel_button.click()
 
-    assert bridge.realtime_commands == [
-        "hold",
-        "resume",
-        "reset",
-        "reset",
-        "jog_cancel",
-    ]
+    assert bridge.realtime_commands == ["hold", "resume", "reset", "jog_cancel"]
     assert bridge.submitted == []
 
 
-def test_stop_and_origin_only_reset_without_motion(qapp):
-    """Both operator actions use soft reset; neither queues a move."""
+def test_stop_program_only_resets_without_motion(qapp):
+    """Stop program uses soft reset and never queues a move."""
     panel, bridge = make_panel(qapp)
 
     panel.reset_button.click()
-    panel.origin_button.click()
 
-    assert bridge.realtime_commands == ["reset", "reset"]
+    assert bridge.realtime_commands == ["reset"]
     assert bridge.submitted == []
 
 
@@ -540,7 +532,6 @@ def test_every_action_button_has_a_shipped_svg_icon(qapp):
         panel.hold_button: "hold",
         panel.resume_button: "resume",
         panel.reset_button: "reset",
-        panel.origin_button: "reset",
         panel.jog_cancel_button: "jog_cancel",
         panel.send_job_button: "send_job",
         panel.load_file_button: "load_file",

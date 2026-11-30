@@ -19,14 +19,21 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    ```
 
    Vérifie la présence des quatre onglets **Connection**, **Program**, **Jog** et
-   **Log**, et dans l’onglet Program des boutons **Load CAM job**, **Start job**,
-   **Load .nc file…**, **Hold / pause**, **Resume**, **Stop program**,
-   **Return to origin** et **Re-run loaded program**. Chaque bouton
+   **Log** dans le dock **CNC Control**, et dans l’onglet Program des boutons
+   **Load CAM job**, **Start job**, **Load .nc file…**, **Hold / pause**,
+   **Resume**, **Stop program** et **Re-run loaded program**. Chaque bouton
    porte une icône ; les axes X/Y/Z du jog sont colorés en rouge/vert/
    bleu comme sur les senders classiques. La case **Clean G-code before sending**
-   est décochée au départ. La version annoncée par `package.xml` est rapportée
-   dans le compte rendu ; le panneau à onglets n’est pas encore publié sous une
-   nouvelle version.
+   est décochée au départ.
+
+   Vérifie aussi le second dock **Fake GRBL Control (test only)** : il contient
+   la commande de lancement à copier, les champs de port, et les boutons
+   **Status**, **Reset**, **Emergency stop**, **Zero now**,
+   **Power off / link loss**, **Inject error**, **Inject alarm**, **Set MPos** et
+   **Set WCO**. Ce dock ne parle qu’au faux GRBL ; aucun de ses boutons ne doit
+   apparaître dans le panneau machine. La version annoncée par `package.xml`
+   est rapportée dans le compte rendu ; ces changements ne sont pas encore
+   publiés sous une nouvelle version.
 
 2. Crée une pièce très simple (par exemple un carré de 40 × 40 mm) avec un Job
    CAM à une seule opération peu profonde, comme en procédure 02. Garde une vue
@@ -35,7 +42,7 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
 3. Depuis la racine du dépôt, lance le faux GRBL sur une boucle locale :
 
    ```sh
-   python tools/fake_grbl_socket.py --port 23232 --feed-clock --delay 0.01
+   python tools/fake_grbl_socket.py --port 23232 --control-port 23233 --feed-clock --delay 0.01
    ```
 
    Avec `--feed-clock`, le faux contrôleur respecte les avances `F` du
@@ -49,7 +56,9 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    les réglages `$110-$112` du faux GRBL. `--rapid` modifie cette cadence
    uniquement dans l’outil ; garde la valeur par défaut pour comparer avec le
    temps affiché par le panneau. `--delay 0.01` sert de plancher pour que
-   chaque ligne reste visible.
+   chaque ligne reste visible. `--control-port 23233` ouvre la seconde socket
+   locale utilisée uniquement par le dock **Fake GRBL Control** ; elle ne
+   transporte ni G-code ni octets temps réel de la machine.
    Sans réglage, toutes les lignes sont traitées en quelques millisecondes et
    le tracé paraît passer directement du gris au vert : ce n’est pas un défaut
    de l’add-on. Ces réglages ne concernent que cet outil de test, jamais une
@@ -137,13 +146,22 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
      des `ok` perdus. Le faux GRBL affiche un nouveau banner. Le job approuvé
      est effacé : le prochain envoi exige une nouvelle confirmation et un
      nouveau preflight.
-   - Relance un job, puis clique sur **Return to origin** pendant le stream.
-     Résultat attendu : exactement le même soft reset (journal
-     `Real-time: reset` puis `Soft reset: job stopped and GRBL buffers
-     cleared`), **aucun** déplacement, aucun `$H` et aucune ligne
-     `G0 X0 Y0 Z0` dans **Program**. La position `MPos` du faux GRBL ne bouge
-     pas : ce bouton remet seulement GRBL dans son état d’origine logique
-     (`Idle`), sans mouvement physique.
+   - Relance un job, puis dans le dock **Fake GRBL Control (test only)**
+     clique sur **Emergency stop**. Résultat attendu : le journal du panneau
+     affiche une alarme `ALARM:1`, le stream s’arrête sans nouvel `ok`, et
+     l’état passe `Alarm`. Le faux GRBL n’attend pas la fin du mouvement.
+   - Clique ensuite sur **Zero now** dans le même dock. Résultat attendu :
+     `MPos` et `WCO` passent à zéro immédiatement et l’état redevient `Idle`,
+     sans `$H`, sans `G0 X0 Y0 Z0` et sans déplacement physique. Le bouton de
+     remise à zéro rapide n’existe plus dans le panneau machine.
+   - Clique sur **Status** puis **Reset** : le dock affiche un statut
+     `<Idle|...>` et le terminal du faux GRBL réaffiche un banner après le
+     soft reset.
+   - Teste **Inject error** et **Inject alarm** sur un prochain job : la
+     réponse choisie apparaît à la ligne suivante et le stream s’arrête selon
+     le cas. Utilise **Set MPos** et **Set WCO** avec des triplets comme
+     `10, -2.5, 3` pour préparer un scénario ; le statut affiché change sans
+     mouvement.
 
    N’utilise ces commandes que sur le faux GRBL : sur une machine réelle, un
    reset peut perdre la position et exige un retour à l’origine explicite via
@@ -189,7 +207,7 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
     - Relance le faux GRBL avec l’injection d’erreur :
 
       ```sh
-      python tools/fake_grbl_socket.py --port 23232 --feed-clock --delay 0.01 --error-at 12
+      python tools/fake_grbl_socket.py --port 23232 --control-port 23233 --feed-clock --delay 0.01 --error-at 12
       ```
 
       Charge `audit-error-20.nc`, puis clique sur **Start job** et choisis le
@@ -209,8 +227,17 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
     par entrée, dans l’ordre affiché, et que copier n’ajoute pas de ligne au
     journal.
 
-14. Arrête le faux GRBL avec **Ctrl+C**. Ne sauvegarde rien : le but est aussi
-    de vérifier que l’add-on n’a ajouté aucun objet au document.
+14. Perte d’alimentation simulée : relance le faux GRBL si besoin, connecte le
+    panneau, puis clique sur **Power off / link loss** dans le dock
+    **Fake GRBL Control (test only)**. Résultat attendu : le dock affiche
+    `OK power off` puis ses boutons de commande se désactivent ; la socket de
+    données se ferme, le panneau machine affiche `link_lost` et passe en
+    **Disconnected**. Relance le terminal pour reprendre : aucun redémarrage de
+    FreeCAD n’est nécessaire.
+
+15. Arrête le faux GRBL avec **Ctrl+C** s’il tourne encore. Ne sauvegarde rien :
+    le but est aussi de vérifier que l’add-on n’a ajouté aucun objet au
+    document.
 
 ## Compte rendu
 
@@ -220,10 +247,12 @@ références d’outils et temps CAM affichés, présence et couleurs du tracé,
 progression du compteur, comportement du marqueur, surlignage de la ligne
 active, valeurs des paramètres actifs, durée estimée `T` / durée réelle /
 durée de la simulation CAM, absence de lancement au chargement, comportement
-de Hold/Resume/Stop program/Return to origin/Jog cancel (en particulier
-l’absence de déplacement sur *Return to origin*), valeurs d’overrides
+de Hold/Resume/Stop program/Jog cancel, comportement du dock
+**Fake GRBL Control** (Emergency stop, Zero now, Status, Reset, injections,
+Set MPos/Set WCO, Power off / link loss), absence de déplacement sur *Zero
+now* et absence de ce bouton dans le panneau machine, valeurs d’overrides
 affichées, résultat du chargement du `.nc` exporté, résultat du re-lancement,
-refus de la ligne trop longue, journal `link_lost` après arrêt du faux GRBL,
+refus de la ligne trop longue, journal `link_lost` après coupure du faux GRBL,
 résultat de la copie d’une ou plusieurs lignes du journal, comportement de la
 case de nettoyage, visibilité des icônes et infobulles, présence ou non
 d’objets supplémentaires dans l’arbre, et toute traceback Python dans la vue

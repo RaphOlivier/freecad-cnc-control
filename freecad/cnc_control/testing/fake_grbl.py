@@ -68,6 +68,7 @@ class FakeGrbl:
         self._silence_motion = False
         self._overrides = [100.0, 100.0, 100.0]  # feed, rapid, spindle (%)
         self.resets = 0
+        self._pacing_stopped = False
 
     # ----- test controls -------------------------------------------------
     def inject_error(self, code: int) -> None:
@@ -91,6 +92,19 @@ class FakeGrbl:
         """Stop acknowledging motion lines while still serving $$ and status."""
         self._silence_motion = True
 
+    def emergency_stop(self) -> None:
+        """Simulate a physical E-stop: alarm, buffers cleared, motion halted."""
+        self._state = "Alarm"
+        self._line_buffer.clear()
+        self._error_queue.clear()
+        self._alarm_queue.clear()
+        self._pacing_stopped = True
+
+    @property
+    def pacing_stopped(self) -> bool:
+        """True while an explicit E-stop requires acknowledgement."""
+        return self._pacing_stopped
+
     def set_machine_position(self, position, state: str | None = None) -> None:
         """Move the reported position without acknowledging a G-code line.
 
@@ -100,6 +114,8 @@ class FakeGrbl:
         self._mpos = tuple(position)
         if state is not None:
             self._state = state
+            if state == "Idle":
+                self._pacing_stopped = False
 
     # ----- protocol --------------------------------------------------------
     @property
@@ -170,8 +186,11 @@ class FakeGrbl:
         if byte == CMD_SOFT_RESET[0]:
             self._state = "Idle"
             self._line_buffer = bytearray()
+            self._error_queue.clear()
+            self._alarm_queue.clear()
             self._check_mode = False
             self._overrides = [100.0, 100.0, 100.0]
+            self._pacing_stopped = False
             self.resets += 1
             return self.banner
         if byte == CMD_JOG_CANCEL[0]:
@@ -223,10 +242,12 @@ class FakeGrbl:
             return (HELP_LINE + "\r\nok\r\n").encode()
         if text == "$H":
             self._state = "Idle"
+            self._pacing_stopped = False
             return b"ok\r\n"
         if text == "$X":
             if self._state == "Alarm":
                 self._state = "Idle"
+                self._pacing_stopped = False
             return b"ok\r\n"
         if text == "$C":
             if self._fail_check_mode_off and self._check_mode:

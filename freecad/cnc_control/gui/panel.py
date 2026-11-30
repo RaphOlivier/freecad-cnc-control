@@ -210,14 +210,11 @@ class CncControlPanel(QtWidgets.QWidget):
         self.resume_button = QtWidgets.QPushButton(_text("Resume"), realtime)
         self.reset_button = QtWidgets.QPushButton(_text("Stop program"), realtime)
         self.reset_button.setObjectName("stop_job_button")
-        self.origin_button = QtWidgets.QPushButton(_text("Return to origin"), realtime)
-        self.origin_button.setObjectName("origin_button")
         self.jog_cancel_button = QtWidgets.QPushButton(_text("Jog cancel"), realtime)
         for button in (
             self.hold_button,
             self.resume_button,
             self.reset_button,
-            self.origin_button,
             self.jog_cancel_button,
         ):
             realtime_layout.addWidget(button)
@@ -361,10 +358,6 @@ class CncControlPanel(QtWidgets.QWidget):
                 "reset",
                 "Stop the program and clear the GRBL buffers (no movement)",
             ),
-            self.origin_button: (
-                "reset",
-                "Soft reset to the origin state: no movement is performed",
-            ),
             self.jog_cancel_button: ("jog_cancel", "Cancel the active jog"),
             self.send_job_button: (
                 "send_job",
@@ -418,7 +411,6 @@ class CncControlPanel(QtWidgets.QWidget):
         self.hold_button.clicked.connect(lambda: self._bridge.realtime("hold"))
         self.resume_button.clicked.connect(lambda: self._bridge.realtime("resume"))
         self.reset_button.clicked.connect(lambda: self._bridge.realtime("reset"))
-        self.origin_button.clicked.connect(lambda: self._bridge.realtime("reset"))
         self.jog_cancel_button.clicked.connect(
             lambda: self._bridge.realtime("jog_cancel")
         )

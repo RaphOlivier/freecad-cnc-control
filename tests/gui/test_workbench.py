@@ -67,7 +67,31 @@ def test_workbench_creates_one_dock_and_starts_the_bridge(qapp):
     assert bridges[0].started is True
     assert wb._dock is not None
     assert wb._dock.objectName() == "CncControlPanel"
-    assert host.added == [wb._dock]
+    assert wb._fake_dock is not None
+    assert wb._fake_dock.objectName() == "FakeGrblControlPanel"
+    assert host.added == [wb._dock, wb._fake_dock]
+
+
+def test_fake_control_dock_keeps_the_simulator_separate(qapp):
+    host = FakeHost()
+    created: list[QtWidgets.QWidget] = []
+
+    def factory():
+        panel = QtWidgets.QWidget()
+        created.append(panel)
+        return panel
+
+    wb = workbench_module.CncControlWorkbench(
+        host=host, bridge_factory=FakeBridge, fake_panel_factory=factory
+    )
+
+    wb.Activated()
+
+    assert created == [wb.fake_control_panel]
+    assert wb._fake_dock.widget() is wb.fake_control_panel
+    assert wb._fake_dock.allowedAreas() == QtCore.Qt.AllDockWidgetAreas
+    assert wb._fake_dock.features() & QtWidgets.QDockWidget.DockWidgetClosable
+    assert wb._fake_dock.isHidden() is False
 
 
 def test_workbench_wires_both_job_sources(qapp, monkeypatch):
@@ -124,6 +148,8 @@ def test_dock_allows_all_areas_floating_and_host_palette(qapp):
     assert features & QtWidgets.QDockWidget.DockWidgetFloatable
     assert wb._dock.palette().color(QtGui.QPalette.Window) == expected
     assert wb._panel.palette().color(QtGui.QPalette.Window) == expected
+    assert wb._fake_dock.palette().color(QtGui.QPalette.Window) == expected
+    assert wb.fake_control_panel.palette().color(QtGui.QPalette.Window) == expected
 
 
 def test_dock_background_color_is_read_from_the_application_qss(qapp):

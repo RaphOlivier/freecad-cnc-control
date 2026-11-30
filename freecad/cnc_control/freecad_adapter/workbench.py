@@ -16,6 +16,7 @@ from freecad.cnc_control.freecad_adapter.commands import SendJobCommand, command
 from freecad.cnc_control.freecad_adapter.host import FreeCADHost, attach_dock, translate
 from freecad.cnc_control.freecad_adapter.path_overlay import PathOverlay
 from freecad.cnc_control.freecad_adapter.qt import QtCore, QtWidgets
+from freecad.cnc_control.gui.fake_grbl_panel import FakeGrblControlPanel
 from freecad.cnc_control.gui.panel import CncControlPanel
 from freecad.cnc_control.gui.worker_bridge import WorkerBridge
 
@@ -66,15 +67,19 @@ class CncControlWorkbench(_WorkbenchBase):
     ToolTip = translate("CncControl", "Drive GRBL 1.1 controllers from FreeCAD")
     Icon = str(_ICON)
 
-    def __init__(self, host=None, bridge_factory=None, overlay_factory=None) -> None:
+    def __init__(self, host=None, bridge_factory=None, overlay_factory=None,
+                 fake_panel_factory=None) -> None:
         super().__init__()
         self._host = host or FreeCADHost()
         self._bridge_factory = bridge_factory or WorkerBridge
         self._overlay_factory = overlay_factory or PathOverlay
+        self._fake_panel_factory = fake_panel_factory or FakeGrblControlPanel
         self._overlay = None
         self._bridge = None
         self._panel = None
         self._dock = None
+        self._fake_panel = None
+        self._fake_dock = None
         self._theme_watcher = None
         self._command_registered = False
 
@@ -82,6 +87,11 @@ class CncControlWorkbench(_WorkbenchBase):
     def panel(self):
         """Return the docked panel, used by the CAM Job command."""
         return self._panel
+
+    @property
+    def fake_control_panel(self):
+        """Return the separate dock that only drives the virtual emulator."""
+        return self._fake_panel
 
     def _register_commands(self) -> None:
         """Register the namespaced Job command once when FreeCAD is available."""
@@ -158,6 +168,25 @@ class CncControlWorkbench(_WorkbenchBase):
         self._dock.topLevelChanged.connect(
             lambda _floating: self._apply_floating_theme()
         )
+
+        self._fake_panel = self._fake_panel_factory()
+        fake_dock = QtWidgets.QDockWidget(
+            translate("FakeGrblControl", "Fake GRBL Control (test only)")
+        )
+        self._fake_dock = attach_dock(
+            self._host, fake_dock, "FakeGrblControlPanel"
+        )
+        self._fake_dock.setWidget(self._fake_panel)
+        self._fake_dock.setAllowedAreas(QtCore.Qt.AllDockWidgetAreas)
+        self._fake_dock.setFeatures(
+            QtWidgets.QDockWidget.DockWidgetClosable
+            | QtWidgets.QDockWidget.DockWidgetMovable
+            | QtWidgets.QDockWidget.DockWidgetFloatable
+        )
+        self._fake_dock.setMinimumSize(240, 180)
+        self._fake_dock.setPalette(palette)
+        self._fake_panel.setPalette(palette)
+
         self._register_commands()
         if hasattr(self, "appendToolbar"):  # pragma: no cover - FreeCAD only
             self.appendToolbar("CNC", [command_name()])
@@ -168,6 +197,8 @@ class CncControlWorkbench(_WorkbenchBase):
         self.Initialize()
         self._dock.show()
         self._dock.raise_()
+        self._fake_dock.show()
+        self._fake_dock.raise_()
 
     def Deactivated(self) -> None:
         """Keep the panel and link alive when another workbench is selected."""

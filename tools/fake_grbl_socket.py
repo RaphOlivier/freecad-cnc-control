@@ -1,8 +1,11 @@
-"""Serve the pure-Python fake GRBL on a local TCP socket.
+"""Serve the pure-Python fake GRBL on local TCP sockets.
 
 Virtual test tool only: it never opens a serial port and must not be used
 with a real machine. Run it from the repository root, then connect the panel
-with transport ``Socket`` and host/port ``127.0.0.1`` / ``23232``. Use
+with transport ``Socket`` and host/port ``127.0.0.1`` / ``23232``. A second
+local socket (``23233`` by default) accepts short out-of-band commands such as
+``ESTOP``, ``ZERO`` and ``POWER_OFF`` from the Fake GRBL Control dock; those
+simulate operator actions without going through the G-code stream. Use
 ``--feed-clock`` to pace motion from the G-code's feed words, with the same
 core estimator that supplies the panel's total-time display. ``--error-at N``
 answers the Nth G-code line with ``error:20`` to exercise the streamer's error
@@ -17,7 +20,6 @@ import select
 import socket
 import sys
 import time
-from functools import partial
 from pathlib import Path
 
 if __package__ in (None, ""):  # direct invocation from the repository root
@@ -26,6 +28,10 @@ if __package__ in (None, ""):  # direct invocation from the repository root
 from freecad.cnc_control.core.job_time import DEFAULT_RAPID_MM_MIN
 from freecad.cnc_control.core.job_time import JobClock as FeedClock
 from freecad.cnc_control.testing.fake_grbl import REALTIME_BYTES, FakeGrbl
+from freecad.cnc_control.testing.fake_grbl_control import (
+    DEFAULT_CONTROL_PORT,
+    FakeGrblControlServer,
+)
 
 
 def split_requests(data: bytes) -> list[tuple[bytes, bool]]:
@@ -43,6 +49,15 @@ def split_requests(data: bytes) -> list[tuple[bytes, bool]]:
 
 
 _POLL_INTERVAL = 0.02
+
+
+class _PowerOffRequested(Exception):
+    """Raised by the control poll so the data server can close its socket."""
+
+
+def _pacing_stopped(fake) -> bool:
+    """True after an emulator E-stop halted the simulated motion."""
+    return bool(getattr(fake, "pacing_stopped", False))
 
 
 def _maybe_inject_error(fake, chunk: bytes, is_line: bool, error_at: int | None,
@@ -88,6 +103,9 @@ def poll_realtime(conn, fake, pending: bytearray) -> None:
 
 def _sleep_with_poll(seconds: float, poll=None) -> None:
     """Sleep in short slices so hold/reset bytes stay responsive."""
+    if poll is None:
+        time.sleep(seconds)
+        return
     remaining = max(seconds, 0.0)
     while remaining > _POLL_INTERVAL:
         time.sleep(_POLL_INTERVAL)
@@ -118,19 +136,27 @@ def handle_data(fake, conn, data: bytes, delay: float = 0.0, clock=None,
     during the move are answered with interpolated positions, while the line's
     ``ok`` is still sent only when the move ends. A feed hold pauses the pace
     (no position updates, no ``ok``) until resume; a soft reset drops the
-    remaining buffered lines and restores the clock's modal state.
+    remaining buffered lines and restores the clock's modal state. An
+    out-of-band E-stop halts the pace immediately and leaves the controller in
+    Alarm until an explicit reset or unlock.
     """
     state = state if state is not None else {"count": 0, "injected": False}
+    if _pacing_stopped(fake):
+        return
     if delay <= 0 and clock is None and error_at is None:
         out = fake.process(data)
         if out:
             conn.sendall(out)
         return
     for chunk, is_line in split_requests(data):
+        if _pacing_stopped(fake):
+            return
         _maybe_inject_error(fake, chunk, is_line, error_at, state)
         resets = getattr(fake, "resets", 0)
 
         def stopped(initial_resets: int = resets) -> bool:
+            if _pacing_stopped(fake):
+                return True
             if getattr(fake, "resets", 0) != initial_resets:
                 if clock is not None:
                     clock.reset()
@@ -139,7 +165,7 @@ def handle_data(fake, conn, data: bytes, delay: float = 0.0, clock=None,
 
         if is_line:
             if clock is None:
-                time.sleep(delay)
+                _sleep_with_poll(delay, poll)
             else:
                 duration = clock.seconds_for(chunk)
                 move = clock.take_move()
@@ -172,46 +198,96 @@ def handle_data(fake, conn, data: bytes, delay: float = 0.0, clock=None,
 
 
 def serve(host: str, port: int, delay: float = 0.0, clock=None,
-          error_at: int | None = None) -> None:
-    """Accept local connections until interrupted with Ctrl+C."""
+          error_at: int | None = None,
+          control_port: int = DEFAULT_CONTROL_PORT) -> None:
+    """Accept local data and control connections until stopped by the operator."""
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    with server:
-        server.bind((host, port))
-        server.listen(1)
-        actual_port = server.getsockname()[1]
-        print(f"Fake GRBL listening on {host}:{actual_port} (Ctrl+C to stop)", flush=True)
-        while True:
-            conn, _ = server.accept()
-            with conn:
-                fake = FakeGrbl()
-                pending = bytearray()
-                error_state = {"count": 0, "injected": False}
-                conn.sendall(fake.banner)
+    control = FakeGrblControlServer(host, control_port)
+    try:
+        with server:
+            server.bind((host, port))
+            server.listen(1)
+            actual_port = server.getsockname()[1]
+            print(
+                f"Fake GRBL listening on {host}:{actual_port} "
+                f"(control: {host}:{control.port}, Ctrl+C to stop)",
+                flush=True,
+            )
+            try:
                 while True:
-                    if pending:
-                        data = bytes(pending)
-                        pending.clear()
-                    else:
-                        data = conn.recv(4096)
-                        if not data:
-                            break
-                    handle_data(
-                        fake,
-                        conn,
-                        data,
-                        delay,
-                        clock,
-                        poll=partial(poll_realtime, conn, fake, pending),
-                        error_at=error_at,
-                        state=error_state,
-                    )
+                    ready, _, _ = select.select([server, control.socket], [], [], 0.1)
+                    if control.socket in ready and control.poll():
+                        raise _PowerOffRequested
+                    if server not in ready:
+                        continue
+                    conn, _ = server.accept()
+                    with conn:
+                        fake = FakeGrbl()
+                        pending = bytearray()
+                        error_state = {"count": 0, "injected": False}
+                        conn.sendall(fake.banner)
+
+                        def notify(data: bytes, conn=conn) -> None:
+                            conn.sendall(data)
+
+                        def poll_control(fake=fake, notify=notify) -> None:
+                            if control.poll(fake, notify):
+                                raise _PowerOffRequested
+
+                        def poll_all(conn=conn, fake=fake, pending=pending) -> None:
+                            poll_realtime(conn, fake, pending)
+                            poll_control()
+
+                        while True:
+                            if pending:
+                                data = bytes(pending)
+                                pending.clear()
+                            else:
+                                ready, _, _ = select.select(
+                                    [conn, control.socket], [], [], 0.05
+                                )
+                                if control.socket in ready:
+                                    poll_control()
+                                if conn not in ready:
+                                    continue
+                                try:
+                                    data = conn.recv(4096)
+                                except (BlockingIOError, OSError):
+                                    continue
+                                if not data:
+                                    break
+                            handle_data(
+                                fake,
+                                conn,
+                                data,
+                                delay,
+                                clock,
+                                poll=poll_all,
+                                error_at=error_at,
+                                state=error_state,
+                            )
+            except _PowerOffRequested:
+                print("Fake GRBL power off: data link closed", flush=True)
+                return
+    finally:
+        control.close()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=23232)
+    parser.add_argument(
+        "--control-port",
+        type=int,
+        default=DEFAULT_CONTROL_PORT,
+        metavar="PORT",
+        help=(
+            "local out-of-band control port for the Fake GRBL Control dock "
+            f"(default: {DEFAULT_CONTROL_PORT})"
+        ),
+    )
     parser.add_argument(
         "--delay",
         type=float,
@@ -242,13 +318,24 @@ def main() -> None:
         parser.error("--error-at must be positive")
     if args.delay < 0 or args.rapid <= 0:
         parser.error("--delay must be zero or positive and --rapid positive")
+    if not 0 <= args.port <= 65535 or not 0 <= args.control_port <= 65535:
+        parser.error("ports must be between 0 and 65535 (0 chooses a free port)")
+    if args.port and args.control_port and args.port == args.control_port:
+        parser.error("--control-port must differ from --port")
     clock = (
         FeedClock(rapid_mm_min=args.rapid, minimum=args.delay)
         if args.feed_clock
         else None
     )
     try:
-        serve(args.host, args.port, args.delay, clock, args.error_at)
+        serve(
+            args.host,
+            args.port,
+            args.delay,
+            clock,
+            args.error_at,
+            args.control_port,
+        )
     except KeyboardInterrupt:
         print("Fake GRBL stopped", flush=True)
 
