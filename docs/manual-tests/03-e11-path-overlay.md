@@ -18,10 +18,15 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    bash tools/update_installed_addon.sh
    ```
 
-   Vérifie la version `0.0.17` et la présence des boutons **Connect fake GRBL**,
-   **Load .nc file…** et **Re-run loaded program** dans le panneau. Chaque bouton
-   porte désormais une icône ; les axes X/Y/Z du jog sont colorés en rouge/vert/
-   bleu comme sur les senders classiques. La case **Clean G-code before sending** est décochée au départ.
+   Vérifie la présence des quatre onglets **Connection**, **Program**, **Jog** et
+   **Log**, et dans l’onglet Program des boutons **Load CAM job**, **Start job**,
+   **Load .nc file…**, **Hold / pause**, **Resume**, **Stop program**,
+   **Return to origin** et **Re-run loaded program**. Chaque bouton
+   porte une icône ; les axes X/Y/Z du jog sont colorés en rouge/vert/
+   bleu comme sur les senders classiques. La case **Clean G-code before sending**
+   est décochée au départ. La version annoncée par `package.xml` est rapportée
+   dans le compte rendu ; le panneau à onglets n’est pas encore publié sous une
+   nouvelle version.
 
 2. Crée une pièce très simple (par exemple un carré de 40 × 40 mm) avec un Job
    CAM à une seule opération peu profonde, comme en procédure 02. Garde une vue
@@ -57,10 +62,12 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
 
 ## Tracé et progression
 
-4. Sélectionne le **Job** dans l’arbre, puis clique sur **Send exported CAM
-   Job**. Le panneau récupère automatiquement le G-code que le post-processeur
-   du Job écrirait, sans ouvrir l’éditeur FreeCAD ni fichier intermédiaire.
-   Résultat attendu : le résumé du job affiche les opérations, les références
+4. Dans l’onglet **Program**, sélectionne le **Job** dans l’arbre, puis clique
+   sur **Load CAM job**. Le panneau récupère automatiquement le G-code que le
+   post-processeur du Job écrirait, sans ouvrir l’éditeur FreeCAD ni fichier
+   intermédiaire. Ce clic ne lance rien : aucune boîte de confirmation, aucun
+   preflight et aucun mouvement ne doivent apparaître. Résultat attendu : le
+   résumé du job affiche les opérations, les références
    d’outils (`T1 …`), le temps CAM (`CycleTime`) et `Source: freecad-export`.
    Dans la vue 3D, le trajet complet apparaît en gris discret, et le compteur
    du panneau indique `Progress: 0/N`. Le cadre **Program** affiche toutes les
@@ -73,15 +80,16 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    avant envoi. Dans les deux cas, le preflight refuse toujours les caractères
    `$`, `!`, `~`, `?`, les lignes de plus de 79 caractères et les dépassements
    de course. Changer la case après un preflight force un nouveau preflight.
+   Le bouton **Start job** est maintenant actif.
 
-5. Dans la boîte de confirmation, accepte le job. Le *Preflight* n’est **pas**
+5. Clique sur **Start job**. Dans la boîte de confirmation, accepte le job. Le *Preflight* n’est **pas**
    le mode vérification : c’est une vérification locale du G-code (limites,
    commandes refusées) qui ne déplace rien. La boîte suivante propose le mode
    vérification (`$C`) : choisis **Oui**. Résultat attendu : le compteur
    augmente ligne par ligne, mais le tracé gris reste le seul visible : le mode
    vérification ne doit jamais faire croire que de la matière a été enlevée.
 
-6. Relance l’envoi, accepte la confirmation, puis choisis **Non** au mode de
+6. Relance l’envoi avec **Start job**, accepte la confirmation, puis choisis **Non** au mode de
    vérification pour le lancement réel. Résultat attendu : une portion vert
    clair du trajet apparaît progressivement, dans l’ordre des lignes envoyées,
    et finit par recouvrir tout le tracé gris quand le stream se termine. Le
@@ -109,9 +117,9 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
 9. Commandes classiques pendant un stream réel (choisis **Non** au mode
    vérification) :
 
-   - Clique sur **Hold** au milieu d’un mouvement long. Résultat attendu :
-     `State: Hold`, la ligne surlignée et la barre **Time** se figent, le
-     marqueur s’arrête ; le journal affiche `Real-time: hold`.
+   - Clique sur **Hold / pause** au milieu d’un mouvement long. Résultat
+     attendu : `State: Hold`, la ligne surlignée et la barre **Time** se figent,
+     le marqueur s’arrête ; le journal affiche `Real-time: hold`.
    - Clique sur **Resume**. Résultat attendu : `State: Run`, le marqueur et la
      barre reprennent ; le journal affiche `Real-time: resume`.
    - Clique sur **Feed +10%**, **Rapid 50 %** et **Spindle −10 %**. Résultat
@@ -122,24 +130,34 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
      sont des octets temps réel, jamais une file d’attente.
    - Relâche un jog continu avec **Jog cancel** (ou en relâchant le bouton
      d’axe). Résultat attendu : `Real-time: jog_cancel` et arrêt du marqueur.
-   - Relance un job, puis clique sur **Reset** pendant le stream. Résultat
-     attendu : le journal affiche `Real-time: reset` puis
+   - Relance un job, puis clique sur **Stop program** pendant le stream.
+     Résultat attendu : le journal affiche `Real-time: reset` puis
      `Soft reset: job stopped and GRBL buffers cleared` ; **Current line**
      revient à `-`, la barre s’arrête et le stream se termine sans attendre
      des `ok` perdus. Le faux GRBL affiche un nouveau banner. Le job approuvé
      est effacé : le prochain envoi exige une nouvelle confirmation et un
      nouveau preflight.
+   - Relance un job, puis clique sur **Return to origin** pendant le stream.
+     Résultat attendu : exactement le même soft reset (journal
+     `Real-time: reset` puis `Soft reset: job stopped and GRBL buffers
+     cleared`), **aucun** déplacement, aucun `$H` et aucune ligne
+     `G0 X0 Y0 Z0` dans **Program**. La position `MPos` du faux GRBL ne bouge
+     pas : ce bouton remet seulement GRBL dans son état d’origine logique
+     (`Idle`), sans mouvement physique.
 
-   N’utilise ces commandes que sur le faux GRBL : un reset réel peut perdre la
-   position et exige un retour à l’origine explicite, que l’add-on ne lance
-   jamais seul.
+   N’utilise ces commandes que sur le faux GRBL : sur une machine réelle, un
+   reset peut perdre la position et exige un retour à l’origine explicite via
+   une procédure manuelle séparée. L’add-on ne lance jamais `$H` ni un
+   déplacement vers l’origine de lui-même.
 
 10. Fichier exporté tel quel : dans FreeCAD, utilise **Post Process** sur le
     Job pour écrire un `.nc`, puis clique sur **Load .nc file…** et choisis
     ce fichier. Résultat attendu : le cadre **Program** contient exactement
     les lignes du fichier (y compris les commentaires d’en-tête), le résumé
-    indique `Source: file`, et la même chaîne confirmation → preflight → mode
-    vérification/exécution s’applique. Aucune réécriture CAM n’est effectuée.
+    indique `Source: file`, et **Start job** devient actif sans qu’aucune boîte
+    ne s’ouvre. Clique ensuite sur **Start job** : la même chaîne confirmation
+    → preflight → mode vérification/exécution s’applique. Aucune réécriture
+    CAM n’est effectuée.
 
 11. Re-lancement du programme chargé : après un job terminé, une annulation ou
     un reset, clique sur **Re-run loaded program**. Résultat attendu : le bouton
@@ -148,7 +166,7 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
     nouvelle lecture de fichier. La confirmation, le preflight et le choix du
     mode vérification sont redemandés : le journal contient
     `Re-running N loaded line(s)` puis une nouvelle ligne `Preflight:`. Si le
-    Job CAM a été modifié entre-temps, utilise **Send exported CAM Job** pour
+    Job CAM a été modifié entre-temps, utilise **Load CAM job** pour
     récupérer sa nouvelle exportation. Vérifie aussi que les icônes des boutons
     de connexion, temps réel, overrides, jog et job sont visibles et que leurs
     infobulles fonctionnent.
@@ -157,12 +175,13 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
     sont fournis dans `docs/manual-tests/fixtures/` ; le faux GRBL ne lit pas
     ces fichiers, c'est le panneau qui les charge avec **Load .nc file…** :
 
-    - Charge `audit-long-line.nc`. Le preflight doit refuser le job avec un
-      message indiquant plus de 79 caractères (`error:14`), que la case de
-      nettoyage soit cochée ou non. Rien n’est envoyé au faux GRBL.
+    - Charge `audit-long-line.nc`, puis clique sur **Start job**. Le preflight
+      doit refuser le job avec un message indiquant plus de 79 caractères
+      (`error:14`), que la case de nettoyage soit cochée ou non. Rien n’est
+      envoyé au faux GRBL.
     - Relance le faux GRBL avec la commande de l’étape 3, charge
-      `audit-long-job.nc`, lance le job réel, puis interromps l’outil avec
-      **Ctrl+C** pendant l’envoi. Résultat attendu : le journal affiche
+      `audit-long-job.nc`, clique sur **Start job** et choisis le mode réel,
+      puis interromps l’outil avec **Ctrl+C** pendant l’envoi. Résultat attendu : le journal affiche
       `link_lost`, l’état passe à **Disconnected**, la ligne
       `Stream: sent …, acked …, completed False` apparaît, et rien ne repart
       automatiquement. Une nouvelle connexion est nécessaire ; le job approuvé
@@ -173,7 +192,8 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
       python tools/fake_grbl_socket.py --port 23232 --feed-clock --delay 0.01 --error-at 12
       ```
 
-      Charge `audit-error-20.nc`, puis lance le job réel. La 12e ligne de
+      Charge `audit-error-20.nc`, puis clique sur **Start job** et choisis le
+      mode réel. La 12e ligne de
       programme (commentaires et réglages `$$` exclus) reçoit `error:20`,
       que la case de nettoyage soit cochée ou non. Résultat attendu : le journal affiche
       `GRBL error 20`, la ligne `Stream: … completed False` apparaît, et le
@@ -195,15 +215,18 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
 ## Compte rendu
 
 Rapporte à l’agent : version de FreeCAD, système d’exploitation, version
-`0.0.17`, nombre de lignes `N`, références d’outils et temps CAM affichés,
-présence et couleurs du tracé, progression du compteur, comportement du
-marqueur, surlignage de la ligne active, valeurs des paramètres actifs,
-durée estimée `T` / durée réelle / durée de la simulation CAM, comportement
-de Hold/Resume/Reset/Jog cancel, valeurs d’overrides affichées, résultat du
-chargement du `.nc` exporté, résultat du re-lancement, refus de la ligne trop
-longue, journal `link_lost` après arrêt du faux GRBL, résultat de la copie
-d’une ou plusieurs lignes du journal, comportement de la case de nettoyage,
-visibilité des icônes et infobulles, présence ou non d’objets supplémentaires
-dans l’arbre, et toute traceback Python dans la vue Rapport. Le tracé est dessiné dans les
+annoncée par `package.xml`, présence des quatre onglets, nombre de lignes `N`,
+références d’outils et temps CAM affichés, présence et couleurs du tracé,
+progression du compteur, comportement du marqueur, surlignage de la ligne
+active, valeurs des paramètres actifs, durée estimée `T` / durée réelle /
+durée de la simulation CAM, absence de lancement au chargement, comportement
+de Hold/Resume/Stop program/Return to origin/Jog cancel (en particulier
+l’absence de déplacement sur *Return to origin*), valeurs d’overrides
+affichées, résultat du chargement du `.nc` exporté, résultat du re-lancement,
+refus de la ligne trop longue, journal `link_lost` après arrêt du faux GRBL,
+résultat de la copie d’une ou plusieurs lignes du journal, comportement de la
+case de nettoyage, visibilité des icônes et infobulles, présence ou non
+d’objets supplémentaires dans l’arbre, et toute traceback Python dans la vue
+Rapport. Le tracé est dessiné dans les
 coordonnées programme du G-code : il suppose que le zéro de la pièce
 correspond à l’origine du document FreeCAD. Signale tout décalage visible.

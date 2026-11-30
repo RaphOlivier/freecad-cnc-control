@@ -243,9 +243,28 @@ def test_realtime_buttons_send_out_of_band_commands(qapp):
     panel.hold_button.click()
     panel.resume_button.click()
     panel.reset_button.click()
+    panel.origin_button.click()
     panel.jog_cancel_button.click()
 
-    assert bridge.realtime_commands == ["hold", "resume", "reset", "jog_cancel"]
+    assert bridge.realtime_commands == [
+        "hold",
+        "resume",
+        "reset",
+        "reset",
+        "jog_cancel",
+    ]
+    assert bridge.submitted == []
+
+
+def test_stop_and_origin_only_reset_without_motion(qapp):
+    """Both operator actions use soft reset; neither queues a move."""
+    panel, bridge = make_panel(qapp)
+
+    panel.reset_button.click()
+    panel.origin_button.click()
+
+    assert bridge.realtime_commands == ["reset", "reset"]
+    assert bridge.submitted == []
 
 
 def test_override_buttons_send_named_realtime_bytes(qapp):
@@ -359,6 +378,20 @@ def test_panel_shrinks_and_scrolls_for_bottom_docking(qapp):
     assert scroll.viewport().autoFillBackground() is True
 
 
+def test_panel_groups_options_in_tabs(qapp):
+    panel, _bridge = make_panel(qapp)
+
+    assert panel.tabs.count() == 4
+    assert [panel.tabs.tabText(i) for i in range(panel.tabs.count())] == [
+        "Connection",
+        "Program",
+        "Jog",
+        "Log",
+    ]
+    for name in ("tab_connection", "tab_program", "tab_jog", "tab_log"):
+        assert panel.findChild(QtWidgets.QWidget, name) is not None
+
+
 class FakeOverlay:
     """Records what the panel asks the 3D overlay to display."""
 
@@ -438,7 +471,8 @@ def test_send_job_prefers_the_freecad_export_and_its_job_data(qapp):
         dialogs=dialogs,
     )
 
-    panel.send_job_button.click()
+    panel.load_job_button.click()
+    panel.start_job_button.click()
 
     assert internal_calls == []
     assert dialogs.confirmed == [exported]
@@ -484,6 +518,7 @@ def test_load_gcode_file_uses_the_exported_lines_without_post_processing(
     )
 
     panel.load_file_button.click()
+    panel.start_job_button.click()
 
     expected = ["(Exported by FreeCAD)", "G21", "G1 X10 F600", "M2"]
     assert panel.code_view.toPlainText().splitlines() == expected
@@ -505,9 +540,11 @@ def test_every_action_button_has_a_shipped_svg_icon(qapp):
         panel.hold_button: "hold",
         panel.resume_button: "resume",
         panel.reset_button: "reset",
+        panel.origin_button: "reset",
         panel.jog_cancel_button: "jog_cancel",
         panel.send_job_button: "send_job",
         panel.load_file_button: "load_file",
+        panel.start_job_button: "resume",
         panel.rerun_button: "rerun",
     }
     expected.update(
@@ -540,6 +577,42 @@ def test_rerun_button_is_disabled_until_a_program_is_loaded(qapp):
     assert "No program loaded to re-run" in panel.log_list.item(0).text()
 
 
+def test_loading_a_job_is_separate_from_starting_it(qapp):
+    dialogs = FakeDialogs()
+    panel, bridge, result = make_job_panel(qapp, dialogs)
+
+    assert panel.start_job_button.isEnabled() is False
+    panel.load_job_button.click()
+
+    assert panel.code_view.toPlainText().splitlines() == result.lines
+    assert panel.start_job_button.isEnabled() is True
+    assert panel.rerun_button.isEnabled() is True
+    assert dialogs.confirmed == []
+    assert bridge.submitted == []
+
+    panel.start_job_button.click()
+
+    assert dialogs.confirmed == [result]
+    assert bridge.submitted == [
+        {"cmd": "preflight", "params": {"lines": result.lines}}
+    ]
+    assert panel.start_job_button.isEnabled() is False
+
+
+def test_job_actions_are_locked_while_streaming_and_restored_afterwards(qapp):
+    dialogs = FakeDialogs()
+    panel, _bridge, result = make_job_panel(qapp, dialogs)
+    panel.send_job()
+
+    panel.on_event({"event": "stream_line", "line": 1, "code": result.lines[0]})
+    assert panel.start_job_button.isEnabled() is False
+    assert panel.rerun_button.isEnabled() is False
+
+    panel.on_event({"event": "stream_done", "acked": 3, "total": 3})
+    assert panel.start_job_button.isEnabled() is True
+    assert panel.rerun_button.isEnabled() is True
+
+
 def test_rerun_uses_the_loaded_lines_with_a_new_confirmation_and_preflight(qapp):
     dialogs = FakeDialogs()
     panel, bridge, result = make_job_panel(qapp, dialogs)
@@ -568,7 +641,8 @@ def test_send_job_requests_preflight_only_after_confirmation(qapp):
     dialogs = FakeDialogs()
     panel, bridge, result = make_job_panel(qapp, dialogs)
 
-    panel.send_job_button.click()
+    panel.load_job_button.click()
+    panel.start_job_button.click()
     panel.on_event(
         {"event": "preflight", "accepted": True, "operations": ["Pocket"], "reasons": []}
     )
@@ -631,7 +705,10 @@ def test_declining_confirmation_prevents_preflight(qapp):
     panel.send_job()
 
     assert bridge.submitted == []
-    assert "CAM job cancelled" in panel.log_list.item(0).text()
+    assert any(
+        "CAM job cancelled" in panel.log_list.item(i).text()
+        for i in range(panel.log_list.count())
+    )
 
 
 def test_declining_check_mode_prevents_stream(qapp):
