@@ -16,7 +16,11 @@ from freecad.cnc_control.core.grbl_protocol import (
     Welcome,
     parse_line,
 )
-from freecad.cnc_control.core.streamer import CharacterCountingStreamer, StreamResult
+from freecad.cnc_control.core.streamer import (
+    RX_BUFFER_SIZE,
+    CharacterCountingStreamer,
+    StreamResult,
+)
 
 
 class ResponseDesync(Exception):
@@ -145,9 +149,11 @@ class GrblConnection:
 
     def stream(self, lines, stop_event=None, realtime_queue=None, on_realtime=None,
                on_progress=None, on_status=None, on_sent=None,
-               clean: bool = False) -> StreamResult:
+               clean: bool = False, rx_buffer_size: int = RX_BUFFER_SIZE) -> StreamResult:
         """Stream G-code lines with character counting (see core/streamer.py)."""
-        return CharacterCountingStreamer(self._transport).run(
+        return CharacterCountingStreamer(
+            self._transport, rx_buffer_size=rx_buffer_size
+        ).run(
             lines,
             stop_event,
             realtime_queue=realtime_queue,

@@ -225,16 +225,38 @@ class PtyTransport(Transport):
         self._master_fd = None
         self._slave_fd = None
 
+def _import_serial():
+    """Import pyserial from the system or the vendored copy, or None."""
+    try:
+        import serial  # type: ignore[import-not-found]
+
+        return serial
+    except ImportError:
+        pass
+    try:
+        from freecad.cnc_control._vendor import serial as vendored  # type: ignore[import-not-found]
+
+        return vendored
+    except ImportError:
+        return None
+
+
 def list_serial_ports() -> list[tuple[str, str]]:
     """Return ``(device, description)`` pairs without opening any port.
 
     Enumeration is read-only and safe to call from the GUI. An empty list is
     returned when pyserial is unavailable or the platform cannot enumerate.
     """
+    serial = _import_serial()
+    if serial is None:
+        return []
     try:
         from serial.tools import list_ports
     except Exception:  # noqa: BLE001 - never break the GUI over enumeration
-        return []
+        try:
+            from freecad.cnc_control._vendor.serial.tools import list_ports
+        except Exception:  # noqa: BLE001
+            return []
     try:
         return [
             (entry.device, entry.description or entry.device)
@@ -258,9 +280,14 @@ class SerialTransport(Transport):
         self._serial = None
 
     def open(self) -> None:
-        import serial  # deferred: keeps the package importable without pyserial
-
-        self._serial = serial.serial_for_url(self._port, baudrate=self._baudrate, timeout=0.05)
+        serial = _import_serial()  # deferred: keeps the package importable without pyserial
+        if serial is None:
+            raise TransportError(
+                "pyserial is not available: install it or use the vendored copy"
+            )
+        self._serial = serial.serial_for_url(
+            self._port, baudrate=self._baudrate, timeout=0.05
+        )
 
     def write(self, data: bytes) -> None:
         if self._serial is None:
