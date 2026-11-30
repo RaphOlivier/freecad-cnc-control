@@ -86,12 +86,19 @@ def test_error_at_hits_the_requested_program_line():
     tool.handle_data(
         fake,
         conn,
-        b"(comment)\nG0 X1\nG0 Y2\nG0 X3\nG0 Y4\n",
+        b"(comment)\nG21\nG0 X1\nG0 Y2\nG0 X3\n",
         error_at=3,
         state=state,
     )
 
-    assert conn.sent == [b"ok\r\n", b"ok\r\n", b"error:20\r\n", b"ok\r\n", b"ok\r\n"]
+    # The comment is not counted: G21, G0 X1 and G0 Y2 are lines 1-3.
+    assert conn.sent == [
+        b"ok\r\n",
+        b"ok\r\n",
+        b"ok\r\n",
+        b"error:20\r\n",
+        b"ok\r\n",
+    ]
 
 
 def test_realtime_bytes_are_not_delayed(monkeypatch):

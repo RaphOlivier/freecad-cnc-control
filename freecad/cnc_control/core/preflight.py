@@ -96,12 +96,14 @@ class PreflightResult:
         }
 
 
-def validate_job_lines(lines: Iterable[str]) -> list[str]:
+def validate_job_lines(lines: Iterable[str], clean: bool = False) -> list[str]:
     """Refuse lines that could bypass preflight or inject real-time bytes.
 
     GRBL interprets ``$`` commands and single real-time bytes anywhere in the
     incoming stream, including inside a job line. Such lines must never reach
-    the character-counting streamer.
+    the character-counting streamer. Length is checked against the text that
+    will actually be sent: sanitised text when ``clean`` is enabled, raw text
+    otherwise.
     """
     reasons: list[str] = []
     for number, line in enumerate(lines, start=1):
@@ -117,10 +119,14 @@ def validate_job_lines(lines: Iterable[str]) -> list[str]:
                 f"line {number}: forbidden command byte(s) {''.join(forbidden)}"
             )
             continue
-        if len(sanitize_line(line)) > GRBL_MAX_LINE_CHARS:
+        wire = sanitize_line(line) if clean else line
+        if len(wire) > GRBL_MAX_LINE_CHARS:
+            detail = (
+                " once comments and spaces are removed" if clean else ""
+            )
             reasons.append(
-                f"line {number}: longer than {GRBL_MAX_LINE_CHARS} characters "
-                "once comments and spaces are removed (GRBL error:14)"
+                f"line {number}: longer than {GRBL_MAX_LINE_CHARS} characters"
+                f"{detail} (GRBL error:14)"
             )
     return reasons
 

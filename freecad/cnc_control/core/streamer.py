@@ -8,8 +8,9 @@ stops sending, then remaining in-flight acknowledgements are drained; any
 ALARM: aborts immediately. A line that can never fit the buffer is never
 sent and ends the stream incomplete, with ``refused_line`` set.
 
-Comments and whitespace are removed before sending (``sanitize_line``); line
-numbers, progress and ``on_sent`` keep referring to the source lines.
+Comments and whitespace are removed before sending only when ``clean=True``;
+otherwise the source text is sent verbatim. Line numbers, progress and
+``on_sent`` always refer to the source lines.
 
 Sources: https://github.com/gnea/grbl/wiki/Grbl-v1.1-Interface (streaming
 protocols section).
@@ -88,6 +89,7 @@ class CharacterCountingStreamer:
         on_progress=None,
         on_status=None,
         on_sent=None,
+        clean: bool = False,
     ) -> StreamResult:
         """Stream lines; returns a StreamResult. Never sends past the buffer.
 
@@ -98,12 +100,13 @@ class CharacterCountingStreamer:
         machined progress. ``on_status`` receives interleaved status reports,
         so position queries made during the stream do not wait until its end.
         ``on_sent`` receives the 1-based line number and the source text as
-        soon as a line is written, before its acknowledgement arrives.
+        soon as a line is written, before its acknowledgement arrives. With
+        ``clean`` disabled the source text is sent unchanged.
         """
         result = StreamResult()
         # (1-based source number, source text, text actually sent)
         waiting = deque(
-            (number, text, sanitize_line(text))
+            (number, text, sanitize_line(text) if clean else text)
             for number, text in enumerate(lines, start=1)
         )
         while waiting or self._pending:

@@ -38,6 +38,39 @@ def make_panel(qapp):
     return panel, bridge
 
 
+class FakeClipboard:
+    """Minimal QClipboard stand-in for headless copy tests."""
+
+    def __init__(self) -> None:
+        self.text = ""
+
+    def setText(self, value: str) -> None:
+        self.text = value
+
+
+def test_log_lines_can_be_selected_and_copied(qapp, monkeypatch):
+    panel, _bridge = make_panel(qapp)
+    clipboard = FakeClipboard()
+    monkeypatch.setattr(
+        QtWidgets.QApplication, "clipboard", staticmethod(lambda: clipboard)
+    )
+    panel._log("first")
+    panel._log("second")
+    panel._log("third")
+
+    panel.log_list.item(0).setSelected(True)
+    panel.log_list.item(2).setSelected(True)
+    panel.copy_selected_log_button.click()
+    assert clipboard.text == "first\nthird"
+
+    panel.log_list.item(1).setSelected(True)
+    panel.log_list.copy_requested.emit()
+    assert clipboard.text == "first\nsecond\nthird"
+
+    panel.copy_all_log_button.click()
+    assert clipboard.text == "first\nsecond\nthird"
+
+
 def test_detect_ports_lists_and_selects_without_opening(qapp):
     bridge = FakeBridge()
     panel = CncControlPanel(
@@ -554,6 +587,31 @@ def test_send_job_requests_preflight_only_after_confirmation(qapp):
         },
     ]
     assert panel.job_summary.text() == "Pocket"
+
+
+def test_clean_gcode_checkbox_controls_both_preflight_and_stream(qapp):
+    dialogs = FakeDialogs()
+    panel, bridge, result = make_job_panel(qapp, dialogs)
+
+    assert panel.clean_gcode_checkbox.isChecked() is False
+    panel.clean_gcode_checkbox.setChecked(True)
+    panel.send_job()
+    panel.on_event(
+        {"event": "preflight", "accepted": True, "operations": [], "reasons": []}
+    )
+
+    assert bridge.submitted == [
+        {"cmd": "preflight", "params": {"lines": result.lines, "clean": True}},
+        {
+            "cmd": "stream",
+            "params": {
+                "lines": result.lines,
+                "confirmed": True,
+                "check_mode": False,
+                "clean": True,
+            },
+        },
+    ]
 
 
 def test_send_job_can_start_in_check_mode(qapp):

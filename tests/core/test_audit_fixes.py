@@ -49,7 +49,7 @@ def _serve(grbl, received, first_reply=None, cut_after=None):
             grbl.write(reply)
 
 
-def _run_streamer(lines, **serve_kwargs):
+def _run_streamer(lines, clean: bool = False, **serve_kwargs):
     host, grbl = MemoryTransport.pair()
     received: list[str] = []
     threading.Thread(
@@ -57,7 +57,9 @@ def _run_streamer(lines, **serve_kwargs):
     ).start()
     box = {}
     thread = threading.Thread(
-        target=lambda: box.setdefault("r", CharacterCountingStreamer(host).run(lines)),
+        target=lambda: box.setdefault(
+            "r", CharacterCountingStreamer(host).run(lines, clean=clean)
+        ),
         daemon=True,
     )
     thread.start()
@@ -103,14 +105,21 @@ def test_streamer_returns_after_error_with_lines_still_waiting():
     assert result.acked + len(result.errors) == result.sent
 
 
-# --- bug 5: comments are not sent, too-long lines are reported ------------
+# --- bug 5: cleaning is optional, too-long lines are always reported -------
 
 
-def test_comments_and_spaces_are_not_sent():
+def test_comments_and_spaces_are_not_sent_when_cleaning_is_enabled():
     lines = ["G21", "(" + "x" * 138 + ")", "G1 X10 F100 ; rest of line", "G1 X20"]
-    result, received = _run_streamer(lines)
+    result, received = _run_streamer(lines, clean=True)
     assert result.completed and result.sent == 4
     assert received == ["G21", "", "G1X10F100", "G1X20"]
+
+
+def test_source_lines_are_sent_verbatim_by_default():
+    lines = ["G21", "( comment )", "G1 X10 F100 ; rest of line"]
+    result, received = _run_streamer(lines)
+    assert result.completed and result.sent == 3
+    assert received == lines
 
 
 def test_line_that_can_never_fit_is_reported():
@@ -126,11 +135,39 @@ def test_sanitize_line():
     assert sanitize_line("(only a comment)") == ""
 
 
-def test_validate_job_lines_reports_lines_over_the_grbl_limit():
+def test_validate_job_lines_checks_the_text_that_will_be_sent():
     long_comment = "(" + "x" * 200 + ")"
-    assert validate_job_lines(["G1 X1", long_comment]) == []
+    assert validate_job_lines(["G1 X1", long_comment], clean=True) == []
+    reasons = validate_job_lines(["G1 X1", long_comment])
+    assert any("line 2" in r and "error:14" in r for r in reasons)
     reasons = validate_job_lines(["G1X" + "1" * 90])
     assert any("line 1" in r and "error:14" in r for r in reasons)
+
+
+def test_worker_checks_raw_line_length_when_cleaning_is_off():
+    host, grbl = MemoryTransport.pair()
+    grbl.write(BANNER)
+    threading.Thread(target=_serve, args=(grbl, []), daemon=True).start()
+    events: list[dict] = []
+    worker = Worker(
+        transport_factories={"mem": lambda params: host}, emit=events.append
+    )
+    threading.Thread(target=worker.run, daemon=True).start()
+    try:
+        worker.submit({"cmd": "connect", "params": {"kind": "mem"}})
+        assert _wait(lambda: worker.state == "connected")
+        worker.submit(
+            {
+                "cmd": "preflight",
+                "params": {"lines": ["(" + "x" * 90 + ")"]},
+            }
+        )
+        assert _wait(
+            lambda: any(e.get("code") == "invalid_job_lines" for e in events)
+        )
+    finally:
+        worker.submit({"cmd": "shutdown"})
+        host.close()
 
 
 # --- bug 3: homed machine space is [-travel, 0] ------------------------------

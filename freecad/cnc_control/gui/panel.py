@@ -47,6 +47,22 @@ def _text(source: str) -> str:
     return translate(_CONTEXT, source)
 
 
+class _LogList(QtWidgets.QListWidget):
+    """Selectable log lines with Ctrl+C support."""
+
+    copy_requested = QtCore.Signal()
+    copy_all_requested = QtCore.Signal()
+
+    def keyPressEvent(self, event) -> None:
+        if (
+            event.key() == QtCore.Qt.Key_C
+            and event.modifiers() & QtCore.Qt.ControlModifier
+        ):
+            self.copy_requested.emit()
+            return
+        super().keyPressEvent(event)
+
+
 class CncControlPanel(QtWidgets.QWidget):
     """Qt panel that only talks to the WorkerBridge."""
 
@@ -232,6 +248,18 @@ class CncControlPanel(QtWidgets.QWidget):
         job_actions.addWidget(self.send_job_button)
         job_actions.addWidget(self.load_file_button)
         job_layout.addLayout(job_actions)
+        self.clean_gcode_checkbox = QtWidgets.QCheckBox(
+            _text("Clean G-code before sending"), job
+        )
+        self.clean_gcode_checkbox.setObjectName("clean_gcode_checkbox")
+        self.clean_gcode_checkbox.setChecked(False)
+        self.clean_gcode_checkbox.setToolTip(
+            _text(
+                "Remove comments and spaces before sending. "
+                "Unsafe lines are always rejected."
+            )
+        )
+        job_layout.addWidget(self.clean_gcode_checkbox)
         self.rerun_button = QtWidgets.QPushButton(
             _text("Re-run loaded program"), job
         )
@@ -270,9 +298,29 @@ class CncControlPanel(QtWidgets.QWidget):
         job_layout.addWidget(self.code_view)
         layout.addWidget(job)
 
-        self.log_list = QtWidgets.QListWidget(self)
+        log_actions = QtWidgets.QHBoxLayout()
+        log_actions.addWidget(QtWidgets.QLabel(_text("Log"), self))
+        self.copy_selected_log_button = QtWidgets.QPushButton(
+            _text("Copy selected lines"), self
+        )
+        self.copy_selected_log_button.setObjectName("copy_selected_log_button")
+        self.copy_selected_log_button.setToolTip(
+            _text("Copy the selected log lines; use Ctrl or Shift for several")
+        )
+        self.copy_all_log_button = QtWidgets.QPushButton(_text("Copy all"), self)
+        self.copy_all_log_button.setObjectName("copy_all_log_button")
+        self.copy_all_log_button.setToolTip(_text("Copy the whole log"))
+        log_actions.addWidget(self.copy_selected_log_button)
+        log_actions.addWidget(self.copy_all_log_button)
+        log_actions.addStretch(1)
+        layout.addLayout(log_actions)
+        self.log_list = _LogList(self)
         self.log_list.setObjectName("log_list")
         self.log_list.setMaximumHeight(140)
+        self.log_list.setSelectionMode(
+            QtWidgets.QAbstractItemView.ExtendedSelection
+        )
+        self.log_list.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         layout.addWidget(self.log_list)
         self._on_transport_changed()
 
@@ -319,6 +367,11 @@ class CncControlPanel(QtWidgets.QWidget):
         self.send_job_button.clicked.connect(self.send_job)
         self.load_file_button.clicked.connect(self.load_gcode_file)
         self.rerun_button.clicked.connect(self.rerun_program)
+        self.copy_selected_log_button.clicked.connect(self.copy_selected_log)
+        self.copy_all_log_button.clicked.connect(self.copy_all_log)
+        self.log_list.copy_requested.connect(self.copy_selected_log)
+        self.log_list.copy_all_requested.connect(self.copy_all_log)
+        self.log_list.customContextMenuRequested.connect(self._show_log_menu)
         for command, button in self.override_buttons.items():
             button.clicked.connect(
                 lambda _checked=False, command=command: self._bridge.realtime(command)
@@ -470,6 +523,12 @@ class CncControlPanel(QtWidgets.QWidget):
         )
         self._load_program(self._last_result)
 
+    def _job_params(self, **params) -> dict:
+        """Add the optional cleaning flag to a preflight/stream command."""
+        if self.clean_gcode_checkbox.isChecked():
+            params["clean"] = True
+        return params
+
     def _load_program(self, result: PostResult) -> None:
         """Show a program and keep the explicit confirmation/preflight gates."""
         self._last_result = result
@@ -499,7 +558,10 @@ class CncControlPanel(QtWidgets.QWidget):
             self._log(_text("CAM job cancelled"))
             return
         self._bridge.submit(
-            {"cmd": "preflight", "params": {"lines": self._job_lines}}
+            {
+                "cmd": "preflight",
+                "params": self._job_params(lines=self._job_lines),
+            }
         )
 
     @staticmethod
@@ -673,11 +735,11 @@ class CncControlPanel(QtWidgets.QWidget):
             self._bridge.submit(
                 {
                     "cmd": "stream",
-                    "params": {
-                        "lines": self._job_lines,
-                        "confirmed": True,
-                        "check_mode": check_mode,
-                    },
+                    "params": self._job_params(
+                        lines=self._job_lines,
+                        confirmed=True,
+                        check_mode=check_mode,
+                    ),
                 }
             )
         elif kind == "stream_line":
@@ -835,6 +897,36 @@ class CncControlPanel(QtWidgets.QWidget):
     def _log(self, text: str) -> None:
         self.log_list.addItem(text)
         self.log_list.scrollToBottom()
+
+    def _log_lines(self, selected_only: bool = False) -> str:
+        """Return log lines in display order, optionally only selected ones."""
+        if selected_only:
+            rows = sorted({index.row() for index in self.log_list.selectedIndexes()})
+        else:
+            rows = range(self.log_list.count())
+        return "\n".join(self.log_list.item(row).text() for row in rows)
+
+    def copy_selected_log(self) -> None:
+        """Put the selected log lines on the clipboard, one per line."""
+        text = self._log_lines(selected_only=True)
+        if text:
+            QtWidgets.QApplication.clipboard().setText(text)
+
+    def copy_all_log(self) -> None:
+        """Put the whole journal on the clipboard, one line per entry."""
+        text = self._log_lines()
+        if text:
+            QtWidgets.QApplication.clipboard().setText(text)
+
+    def _show_log_menu(self, position) -> None:
+        menu = QtWidgets.QMenu(self.log_list)
+        selected = menu.addAction(_text("Copy selected lines"))
+        everything = menu.addAction(_text("Copy all"))
+        chosen = menu.exec_(self.log_list.mapToGlobal(position))
+        if chosen == selected:
+            self.copy_selected_log()
+        elif chosen == everything:
+            self.copy_all_log()
 
     # --- Qt lifecycle -----------------------------------------------------
 

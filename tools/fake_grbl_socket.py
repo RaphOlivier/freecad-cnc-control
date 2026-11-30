@@ -5,8 +5,9 @@ with a real machine. Run it from the repository root, then connect the panel
 with transport ``Socket`` and host/port ``127.0.0.1`` / ``23232``. Use
 ``--feed-clock`` to pace motion from the G-code's feed words, with the same
 core estimator that supplies the panel's total-time display. ``--error-at N``
-answers the Nth non-empty G-code line with ``error:20`` to exercise the
-streamer's error path without a controller.
+answers the Nth G-code line with ``error:20`` to exercise the streamer's error
+path without a controller. Comments and settings are not counted, whether the
+panel strips comments or sends them verbatim.
 """
 
 from __future__ import annotations
@@ -48,13 +49,17 @@ def _maybe_inject_error(fake, chunk: bytes, is_line: bool, error_at: int | None,
                         state: dict) -> None:
     """Answer one chosen G-code line with error:20 (virtual test tool only).
 
-    Settings (``$$``, ``$C``) and empty lines from comments are not counted,
-    so the number refers to the program lines a sender actually streams.
+    Settings (``$$``, ``$C``), comments and empty lines are not counted, so
+    the number is the same whether or not the panel cleans the G-code.
     """
     if error_at is None or not is_line:
         return
     text = chunk.decode(errors="replace").strip()
-    if not text or text.startswith("$") or state["injected"]:
+    if (
+        not text
+        or text.startswith(("$", "(", ";"))
+        or state["injected"]
+    ):
         return
     state["count"] += 1
     if state["count"] == error_at:
@@ -230,7 +235,7 @@ def main() -> None:
         "--error-at",
         type=int,
         metavar="LINE",
-        help="answer the Nth non-empty G-code line with error:20 (test only)",
+        help="answer the Nth G-code line, excluding comments, with error:20 (test only)",
     )
     args = parser.parse_args()
     if args.error_at is not None and args.error_at < 1:

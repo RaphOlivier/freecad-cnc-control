@@ -18,6 +18,9 @@ Safety gate (post-review E8): every stream must be preceded, on this worker,
 by an accepted preflight for the exact same lines. The check is repeated with
 fresh ``$$`` and status data at stream time; a real run additionally needs
 ``confirmed: true``. Check mode streams need preflight but no confirmation.
+Preflight approval is also bound to ``clean``: comment/space stripping is an
+operator option (off by default), while forbidden bytes and line length are
+always checked against the text that would be sent.
 """
 
 import contextlib
@@ -60,6 +63,9 @@ _BUSY_REJECT = ("send", "stream", "disconnect", "jog")
 
 _REALTIME_NAMES = {data: name for name, data in REALTIME_COMMANDS.items()}
 
+# Preflight approval is bound to both the exact lines and the cleaning mode.
+_JobKey = tuple[bool, tuple[str, ...]]
+
 
 def encode_json_line(payload: dict) -> bytes:
     """Encode one protocol message as a JSON line (bytes, newline ended)."""
@@ -95,8 +101,8 @@ class Worker:
         self._connection: GrblConnection | None = None
         self._state = DISCONNECTED
         self._state_lock = threading.Lock()
-        self._approved_job: tuple[tuple[str, ...], bool] | None = None
-        self._rejected_job: tuple[tuple[str, ...], list[str]] | None = None
+        self._approved_job: tuple[_JobKey, bool] | None = None
+        self._rejected_job: tuple[_JobKey, list[str]] | None = None
 
     # --- connection state -------------------------------------------------
 
@@ -283,10 +289,11 @@ class Worker:
             self.emit_error("invalid_command", command=command)
             return None
         require_confirmation = params.get("require_confirmation", True)
-        if not isinstance(require_confirmation, bool):
+        clean = params.get("clean", False)
+        if not isinstance(require_confirmation, bool) or not isinstance(clean, bool):
             self.emit_error("invalid_command", command=command)
             return None
-        reasons = validate_job_lines(lines)
+        reasons = validate_job_lines(lines, clean=clean)
         if reasons:
             self.emit_error("invalid_job_lines", reasons=reasons)
             return None
@@ -308,7 +315,7 @@ class Worker:
             require_confirmation=require_confirmation,
             work_offset=offset,
         )
-        return tuple(lines), result
+        return (clean, tuple(lines)), result
 
     # --- command handlers -------------------------------------------------
 
@@ -504,11 +511,16 @@ class Worker:
             return True
         check_mode = params.get("check_mode", False)
         confirmed = params.get("confirmed", False)
-        if not isinstance(check_mode, bool) or not isinstance(confirmed, bool):
+        clean = params.get("clean", False)
+        if (
+            not isinstance(check_mode, bool)
+            or not isinstance(confirmed, bool)
+            or not isinstance(clean, bool)
+        ):
             self.emit_error("invalid_command", command="stream")
             return True
 
-        key = tuple(lines)
+        key = (clean, tuple(lines))
         if self._approved_job is None or self._approved_job[0] != key:
             if self._rejected_job is not None and self._rejected_job[0] == key:
                 self.emit_error(
@@ -521,6 +533,7 @@ class Worker:
             {
                 "lines": lines,
                 "require_confirmation": self._approved_job[1],
+                "clean": clean,
                 "timeout": params.get("timeout"),
                 "status_timeout": params.get("status_timeout"),
             },
@@ -614,6 +627,7 @@ class Worker:
                 on_progress=report_progress,
                 on_status=self._emit_status,
                 on_sent=report_sent,
+                clean=clean,
             )
         except (TimeoutError, ConnectionError) as exc:
             self.emit_error("stream_failed", message=str(exc))

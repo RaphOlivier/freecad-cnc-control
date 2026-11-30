@@ -18,10 +18,10 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    bash tools/update_installed_addon.sh
    ```
 
-   Vérifie la version `0.0.16` et la présence des boutons **Connect fake GRBL**,
+   Vérifie la version `0.0.17` et la présence des boutons **Connect fake GRBL**,
    **Load .nc file…** et **Re-run loaded program** dans le panneau. Chaque bouton
    porte désormais une icône ; les axes X/Y/Z du jog sont colorés en rouge/vert/
-   bleu comme sur les senders classiques.
+   bleu comme sur les senders classiques. La case **Clean G-code before sending** est décochée au départ.
 
 2. Crée une pièce très simple (par exemple un carré de 40 × 40 mm) avec un Job
    CAM à une seule opération peu profonde, comme en procédure 02. Garde une vue
@@ -67,7 +67,12 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
    lignes du G-code exporté, et **Time** affiche `0:00:00.0 / T` avec
    `remaining T` au format `h:mm:ss` (ou `h:mm:ss.s` sous 10 secondes) : `T`
    est la durée estimée du job. Aucun nouvel objet n’apparaît dans l’arbre du
-   document.
+   document. La case **Clean G-code before sending** est décochée : le G-code
+   est envoyé tel quel, commentaires et espaces inclus. Si tu la coches avant
+   de charger ou lancer un job, ces commentaires et espaces sont supprimés
+   avant envoi. Dans les deux cas, le preflight refuse toujours les caractères
+   `$`, `!`, `~`, `?`, les lignes de plus de 79 caractères et les dépassements
+   de course. Changer la case après un preflight force un nouveau preflight.
 
 5. Dans la boîte de confirmation, accepte le job. Le *Preflight* n’est **pas**
    le mode vérification : c’est une vérification locale du G-code (limites,
@@ -153,8 +158,8 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
     ces fichiers, c'est le panneau qui les charge avec **Load .nc file…** :
 
     - Charge `audit-long-line.nc`. Le preflight doit refuser le job avec un
-      message indiquant plus de 79 caractères après suppression des
-      commentaires et espaces (`error:14`). Rien n’est envoyé au faux GRBL.
+      message indiquant plus de 79 caractères (`error:14`), que la case de
+      nettoyage soit cochée ou non. Rien n’est envoyé au faux GRBL.
     - Relance le faux GRBL avec la commande de l’étape 3, charge
       `audit-long-job.nc`, lance le job réel, puis interromps l’outil avec
       **Ctrl+C** pendant l’envoi. Résultat attendu : le journal affiche
@@ -168,26 +173,37 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
       python tools/fake_grbl_socket.py --port 23232 --feed-clock --delay 0.01 --error-at 12
       ```
 
-      Charge `audit-error-20.nc`, puis lance le job réel. La 12e ligne G-code
-      non vide reçoit `error:20`. Résultat attendu : le journal affiche
+      Charge `audit-error-20.nc`, puis lance le job réel. La 12e ligne de
+      programme (commentaires et réglages `$$` exclus) reçoit `error:20`,
+      que la case de nettoyage soit cochée ou non. Résultat attendu : le journal affiche
       `GRBL error 20`, la ligne `Stream: … completed False` apparaît, et le
-      panneau ne reste pas en cours d’envoi. Les lignes de commentaire du
-      fichier sont envoyées vides et acquittées normalement.
+      panneau ne reste pas en cours d’envoi. Avec la case de nettoyage décochée,
+      les lignes de commentaire sont envoyées telles quelles ; avec la case
+      cochée, elles partent vides. Dans les deux cas elles sont acquittées
+      normalement.
 
-13. Arrête le faux GRBL avec **Ctrl+C**. Ne sauvegarde rien : le but est aussi
+13. Copie du journal : sélectionne une ou plusieurs lignes dans la liste du
+    journal (Ctrl ou Shift pour plusieurs), puis clique sur **Copy selected
+    lines** ou utilise **Ctrl+C**. Le clic droit propose les mêmes actions.
+    **Copy all** copie tout le journal. Vérifie que la copie contient une ligne
+    par entrée, dans l’ordre affiché, et que copier n’ajoute pas de ligne au
+    journal.
+
+14. Arrête le faux GRBL avec **Ctrl+C**. Ne sauvegarde rien : le but est aussi
     de vérifier que l’add-on n’a ajouté aucun objet au document.
 
 ## Compte rendu
 
 Rapporte à l’agent : version de FreeCAD, système d’exploitation, version
-`0.0.16`, nombre de lignes `N`, références d’outils et temps CAM affichés,
+`0.0.17`, nombre de lignes `N`, références d’outils et temps CAM affichés,
 présence et couleurs du tracé, progression du compteur, comportement du
 marqueur, surlignage de la ligne active, valeurs des paramètres actifs,
 durée estimée `T` / durée réelle / durée de la simulation CAM, comportement
 de Hold/Resume/Reset/Jog cancel, valeurs d’overrides affichées, résultat du
 chargement du `.nc` exporté, résultat du re-lancement, refus de la ligne trop
-longue, journal `link_lost` après arrêt du faux GRBL, visibilité des icônes
-et infobulles, présence ou non d’objets supplémentaires
+longue, journal `link_lost` après arrêt du faux GRBL, résultat de la copie
+d’une ou plusieurs lignes du journal, comportement de la case de nettoyage,
+visibilité des icônes et infobulles, présence ou non d’objets supplémentaires
 dans l’arbre, et toute traceback Python dans la vue Rapport. Le tracé est dessiné dans les
 coordonnées programme du G-code : il suppose que le zéro de la pièce
 correspond à l’origine du document FreeCAD. Signale tout décalage visible.
