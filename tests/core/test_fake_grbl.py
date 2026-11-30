@@ -30,6 +30,12 @@ def test_banner_and_motion_conversation():
         stop.set()
 
 
+def test_empty_line_is_acknowledged():
+    fake = FakeGrbl()
+
+    assert fake.process(b"\n") == b"ok\r\n"
+
+
 def test_set_machine_position_reports_an_intermediate_point():
     fake, client, stop = make_conversation()
     try:

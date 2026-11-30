@@ -77,6 +77,23 @@ def test_delay_applies_motion_one_line_at_a_time(monkeypatch):
     assert "MPos:1.000,2.000" in conn.statuses[1]
 
 
+def test_error_at_hits_the_requested_program_line():
+    tool = load_tool()
+    fake = FakeGrbl()
+    conn = Recorder(fake)
+    state = {"count": 0, "injected": False}
+
+    tool.handle_data(
+        fake,
+        conn,
+        b"(comment)\nG0 X1\nG0 Y2\nG0 X3\nG0 Y4\n",
+        error_at=3,
+        state=state,
+    )
+
+    assert conn.sent == [b"ok\r\n", b"ok\r\n", b"error:20\r\n", b"ok\r\n", b"ok\r\n"]
+
+
 def test_realtime_bytes_are_not_delayed(monkeypatch):
     tool = load_tool()
     sleeps: list[float] = []
@@ -241,3 +258,4 @@ def test_cli_exposes_feed_clock_options():
     assert "--delay" in result.stdout
     assert "--feed-clock" in result.stdout
     assert "--rapid" in result.stdout
+    assert "--error-at" in result.stdout

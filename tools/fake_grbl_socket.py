@@ -4,7 +4,9 @@ Virtual test tool only: it never opens a serial port and must not be used
 with a real machine. Run it from the repository root, then connect the panel
 with transport ``Socket`` and host/port ``127.0.0.1`` / ``23232``. Use
 ``--feed-clock`` to pace motion from the G-code's feed words, with the same
-core estimator that supplies the panel's total-time display.
+core estimator that supplies the panel's total-time display. ``--error-at N``
+answers the Nth non-empty G-code line with ``error:20`` to exercise the
+streamer's error path without a controller.
 """
 
 from __future__ import annotations
@@ -40,6 +42,24 @@ def split_requests(data: bytes) -> list[tuple[bytes, bool]]:
 
 
 _POLL_INTERVAL = 0.02
+
+
+def _maybe_inject_error(fake, chunk: bytes, is_line: bool, error_at: int | None,
+                        state: dict) -> None:
+    """Answer one chosen G-code line with error:20 (virtual test tool only).
+
+    Settings (``$$``, ``$C``) and empty lines from comments are not counted,
+    so the number refers to the program lines a sender actually streams.
+    """
+    if error_at is None or not is_line:
+        return
+    text = chunk.decode(errors="replace").strip()
+    if not text or text.startswith("$") or state["injected"]:
+        return
+    state["count"] += 1
+    if state["count"] == error_at:
+        fake.inject_error(20)
+        state["injected"] = True
 
 
 def poll_realtime(conn, fake, pending: bytearray) -> None:
@@ -86,7 +106,7 @@ def _wait_until_running(fake, poll=None, resets: int | None = None) -> bool:
 
 
 def handle_data(fake, conn, data: bytes, delay: float = 0.0, clock=None,
-                poll=None) -> None:
+                poll=None, error_at: int | None = None, state: dict | None = None) -> None:
     """Process one read chunk, applying motion one line at a time if paced.
 
     With ``--feed-clock`` each move is sampled at 50 Hz: status queries made
@@ -95,12 +115,14 @@ def handle_data(fake, conn, data: bytes, delay: float = 0.0, clock=None,
     (no position updates, no ``ok``) until resume; a soft reset drops the
     remaining buffered lines and restores the clock's modal state.
     """
-    if delay <= 0 and clock is None:
+    state = state if state is not None else {"count": 0, "injected": False}
+    if delay <= 0 and clock is None and error_at is None:
         out = fake.process(data)
         if out:
             conn.sendall(out)
         return
     for chunk, is_line in split_requests(data):
+        _maybe_inject_error(fake, chunk, is_line, error_at, state)
         resets = getattr(fake, "resets", 0)
 
         def stopped(initial_resets: int = resets) -> bool:
@@ -144,7 +166,8 @@ def handle_data(fake, conn, data: bytes, delay: float = 0.0, clock=None,
             conn.sendall(out)
 
 
-def serve(host: str, port: int, delay: float = 0.0, clock=None) -> None:
+def serve(host: str, port: int, delay: float = 0.0, clock=None,
+          error_at: int | None = None) -> None:
     """Accept local connections until interrupted with Ctrl+C."""
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -158,6 +181,7 @@ def serve(host: str, port: int, delay: float = 0.0, clock=None) -> None:
             with conn:
                 fake = FakeGrbl()
                 pending = bytearray()
+                error_state = {"count": 0, "injected": False}
                 conn.sendall(fake.banner)
                 while True:
                     if pending:
@@ -174,6 +198,8 @@ def serve(host: str, port: int, delay: float = 0.0, clock=None) -> None:
                         delay,
                         clock,
                         poll=partial(poll_realtime, conn, fake, pending),
+                        error_at=error_at,
+                        state=error_state,
                     )
 
 
@@ -200,7 +226,15 @@ def main() -> None:
         metavar="MM_PER_MIN",
         help=f"rapid rate used by --feed-clock (default: {DEFAULT_RAPID_MM_MIN:g})",
     )
+    parser.add_argument(
+        "--error-at",
+        type=int,
+        metavar="LINE",
+        help="answer the Nth non-empty G-code line with error:20 (test only)",
+    )
     args = parser.parse_args()
+    if args.error_at is not None and args.error_at < 1:
+        parser.error("--error-at must be positive")
     if args.delay < 0 or args.rapid <= 0:
         parser.error("--delay must be zero or positive and --rapid positive")
     clock = (
@@ -209,7 +243,7 @@ def main() -> None:
         else None
     )
     try:
-        serve(args.host, args.port, args.delay, clock)
+        serve(args.host, args.port, args.delay, clock, args.error_at)
     except KeyboardInterrupt:
         print("Fake GRBL stopped", flush=True)
 

@@ -205,7 +205,9 @@ class FakeGrbl:
     def _handle_line(self, line: str) -> bytes:
         text = line.strip()
         if not text:
-            return b""
+            # GRBL acknowledges an empty line (comment-only lines are sent
+            # empty after the streamer removes comments and whitespace).
+            return b"ok\r\n"
         if self._alarm_queue:
             code = self._alarm_queue.pop(0)
             return f"ALARM:{code}\r\n".encode()

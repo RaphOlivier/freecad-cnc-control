@@ -148,22 +148,31 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
     de connexion, temps réel, overrides, jog et job sont visibles et que leurs
     infobulles fonctionnent.
 
-12. Contrôles de l’audit (toujours sans machine réelle) :
+12. Contrôles de l’audit (toujours sans machine réelle). Les trois fichiers
+    sont fournis dans `docs/manual-tests/fixtures/` ; le faux GRBL ne lit pas
+    ces fichiers, c'est le panneau qui les charge avec **Load .nc file…** :
 
-    - Prépare un petit `.nc` contenant une ligne `G1X` suivie de 90 chiffres.
-      Charge-le avec **Load .nc file…** : le preflight doit refuser le job avec
-      un message indiquant plus de 79 caractères après suppression des
+    - Charge `audit-long-line.nc`. Le preflight doit refuser le job avec un
+      message indiquant plus de 79 caractères après suppression des
       commentaires et espaces (`error:14`). Rien n’est envoyé au faux GRBL.
-    - Relance un job long sur le faux GRBL, puis interromps l’outil avec
+    - Relance le faux GRBL avec la commande de l’étape 3, charge
+      `audit-long-job.nc`, lance le job réel, puis interromps l’outil avec
       **Ctrl+C** pendant l’envoi. Résultat attendu : le journal affiche
       `link_lost`, l’état passe à **Disconnected**, la ligne
       `Stream: sent …, acked …, completed False` apparaît, et rien ne repart
       automatiquement. Une nouvelle connexion est nécessaire ; le job approuvé
       est effacé.
-    - Pour vérifier la journalisation des erreurs, utilise un `.nc` avec une
-      commande non prise en charge par GRBL (par exemple `G81`) : le journal
-      doit afficher l’`error:` correspondante à la fin du stream, sans laisser
-      le panneau en cours d’envoi.
+    - Relance le faux GRBL avec l’injection d’erreur :
+
+      ```sh
+      python tools/fake_grbl_socket.py --port 23232 --feed-clock --delay 0.01 --error-at 12
+      ```
+
+      Charge `audit-error-20.nc`, puis lance le job réel. La 12e ligne G-code
+      non vide reçoit `error:20`. Résultat attendu : le journal affiche
+      `GRBL error 20`, la ligne `Stream: … completed False` apparaît, et le
+      panneau ne reste pas en cours d’envoi. Les lignes de commentaire du
+      fichier sont envoyées vides et acquittées normalement.
 
 13. Arrête le faux GRBL avec **Ctrl+C**. Ne sauvegarde rien : le but est aussi
     de vérifier que l’add-on n’a ajouté aucun objet au document.
