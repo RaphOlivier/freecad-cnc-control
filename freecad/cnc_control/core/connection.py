@@ -3,6 +3,8 @@
 Pure Python, on top of a Transport and the character-counting streamer.
 """
 
+import threading
+
 from freecad.cnc_control.core.grbl_protocol import (
     CMD_STATUS_QUERY,
     REALTIME_COMMANDS,
@@ -14,7 +16,15 @@ from freecad.cnc_control.core.grbl_protocol import (
     Welcome,
     parse_line,
 )
-from freecad.cnc_control.core.streamer import CharacterCountingStreamer, StreamResult
+from freecad.cnc_control.core.streamer import (
+    RX_BUFFER_SIZE,
+    CharacterCountingStreamer,
+    StreamResult,
+)
+
+
+class ResponseDesync(Exception):
+    """Raised when a late response never arrives and the link is out of sync."""
 
 
 class GrblConnection:
@@ -24,6 +34,8 @@ class GrblConnection:
         self._transport = transport
         self._version: str | None = None
         self.last_status: StatusReport | None = None
+        self._write_lock = threading.Lock()
+        self._pending_response: str | None = None
 
     @property
     def version(self) -> str | None:
@@ -50,22 +62,46 @@ class GrblConnection:
     def close(self) -> None:
         self._transport.close()
 
+    def _drain_pending_response(self) -> Ok | Error | Alarm | None:
+        """Consume a response left behind by a timed-out command."""
+        if self._pending_response is None:
+            return None
+        try:
+            line = self._transport.read_line(timeout=0.5)
+        except TimeoutError:
+            self._pending_response = None
+            raise ResponseDesync(
+                "late response never arrived; link may be out of sync"
+            )
+        if line is None:
+            raise ConnectionError("transport closed while recovering a response")
+        parsed = parse_line(line)
+        if isinstance(parsed, (Ok, Error, Alarm)):
+            self._pending_response = None
+            return parsed
+        return None
+
     def send_line(self, line: str, timeout: float = 10.0) -> Ok | Error | Alarm:
         """Send one line and wait for its own ok/error/ALARM response."""
-        self._transport.write_line(line)
+        self._drain_pending_response()
+        with self._write_lock:
+            self._transport.write_line(line)
+        self._pending_response = line
         while True:
             response = self._transport.read_line(timeout=timeout)
             if response is None:
                 raise ConnectionError("transport closed while waiting for a response")
             parsed = parse_line(response)
             if isinstance(parsed, (Ok, Error, Alarm)):
+                self._pending_response = None
                 return parsed
             # Push messages are not responses to this line.
 
     def send_realtime(self, command: str | bytes) -> None:
         """Write one real-time byte; never waits for an acknowledgement."""
         data = REALTIME_COMMANDS[command] if isinstance(command, str) else bytes(command)
-        self._transport.write(data)
+        with self._write_lock:
+            self._transport.write(data)
 
     def poll_status(self, timeout: float = 2.0) -> StatusReport:
         """Send the real-time status query and parse the report."""
@@ -113,9 +149,11 @@ class GrblConnection:
 
     def stream(self, lines, stop_event=None, realtime_queue=None, on_realtime=None,
                on_progress=None, on_status=None, on_sent=None,
-               clean: bool = False) -> StreamResult:
+               clean: bool = False, rx_buffer_size: int = RX_BUFFER_SIZE) -> StreamResult:
         """Stream G-code lines with character counting (see core/streamer.py)."""
-        return CharacterCountingStreamer(self._transport).run(
+        return CharacterCountingStreamer(
+            self._transport, rx_buffer_size=rx_buffer_size
+        ).run(
             lines,
             stop_event,
             realtime_queue=realtime_queue,

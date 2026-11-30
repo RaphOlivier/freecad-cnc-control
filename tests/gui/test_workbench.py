@@ -47,6 +47,16 @@ class FakeGui:
         self.commands[name] = command
 
 
+def test_workbench_hides_fake_control_without_developer_mode(qapp):
+    host = FakeHost()
+    wb = workbench_module.CncControlWorkbench(
+        host=host, bridge_factory=FakeBridge, developer_mode=False
+    )
+    wb.Activated()
+    assert wb.fake_control_panel is None
+    assert wb._fake_dock is None
+
+
 def test_workbench_creates_one_dock_and_starts_the_bridge(qapp):
     host = FakeHost()
     bridges: list[FakeBridge] = []
@@ -56,7 +66,9 @@ def test_workbench_creates_one_dock_and_starts_the_bridge(qapp):
         bridges.append(bridge)
         return bridge
 
-    wb = workbench_module.CncControlWorkbench(host=host, bridge_factory=factory)
+    wb = workbench_module.CncControlWorkbench(
+        host=host, bridge_factory=factory, developer_mode=True
+    )
     assert wb.GetClassName() == "Gui::PythonWorkbench"
     assert wb.Icon.endswith("CNCControl.svg")
 
@@ -82,7 +94,8 @@ def test_fake_control_dock_keeps_the_simulator_separate(qapp):
         return panel
 
     wb = workbench_module.CncControlWorkbench(
-        host=host, bridge_factory=FakeBridge, fake_panel_factory=factory
+        host=host, bridge_factory=FakeBridge, fake_panel_factory=factory,
+        developer_mode=True,
     )
 
     wb.Activated()
@@ -135,7 +148,7 @@ def test_dock_allows_all_areas_floating_and_host_palette(qapp):
     host = FakeHost()
     host.window.setPalette(QtGui.QPalette(QtGui.QColor("#123456")))
     wb = workbench_module.CncControlWorkbench(
-        host=host, bridge_factory=FakeBridge
+        host=host, bridge_factory=FakeBridge, developer_mode=True
     )
 
     wb.Activated()

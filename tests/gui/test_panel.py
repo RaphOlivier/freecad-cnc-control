@@ -32,9 +32,9 @@ class FakeBridge(QtCore.QObject):
         return
 
 
-def make_panel(qapp):
+def make_panel(qapp, developer_mode=True):
     bridge = FakeBridge()
-    panel = CncControlPanel(bridge)
+    panel = CncControlPanel(bridge, developer_mode=developer_mode)
     return panel, bridge
 
 
@@ -310,8 +310,11 @@ def test_continuous_jog_stops_on_release(qapp):
     panel._continuous_tick()
     button.released.emit()
 
-    assert [command["params"]["axis"] for command in bridge.submitted] == ["Y", "Y"]
-    assert [command["params"]["distance"] for command in bridge.submitted] == [-1.0, -1.0]
+    # With the F1 safety gate, a continuous tick is ignored while the
+    # previous jog step is still in flight, so release never lets a queued
+    # step reach the controller.
+    assert [command["params"]["axis"] for command in bridge.submitted] == ["Y"]
+    assert [command["params"]["distance"] for command in bridge.submitted] == [-1.0]
     assert bridge.realtime_commands == ["jog_cancel"]
     assert not panel._jog_timer.isActive()
 

@@ -1,0 +1,72 @@
+"""Machine state model and the state -> allowed-commands table (audit 2, section 3.5).
+
+The table is the single source of truth for which controls are active in each
+machine state. Both the Qt panel and the FreeCAD commands read it; no
+scattered ``setEnabled`` calls should duplicate it.
+"""
+
+from __future__ import annotations
+
+from enum import Enum
+
+
+class MachineState(str, Enum):
+    DISCONNECTED = "Disconnected"
+    IDLE = "Idle"
+    JOG = "Jog"
+    RUN = "Run"
+    HOLD = "Hold"
+    ALARM = "Alarm"
+    CHECK = "Check"
+
+
+# Commands that may be issued in each state. Values are sets of command names.
+ALLOWED: dict[MachineState, frozenset[str]] = {
+    MachineState.DISCONNECTED: frozenset(
+        {"connect", "load_job", "load_file", "console_send"}
+    ),
+    MachineState.IDLE: frozenset(
+        {
+            "disconnect",
+            "jog",
+            "zero",
+            "home",
+            "load_job",
+            "load_file",
+            "preflight",
+            "start_job",
+            "stop",
+            "console_send",
+            "settings_write",
+        }
+    ),
+    MachineState.JOG: frozenset(
+        {"disconnect", "jog", "hold", "stop", "console_send"}
+    ),
+    MachineState.RUN: frozenset({"hold", "stop", "overrides", "console_send"}),
+    MachineState.HOLD: frozenset({"resume", "stop", "overrides", "console_send"}),
+    MachineState.ALARM: frozenset(
+        {"disconnect", "load_job", "load_file", "unlock", "stop", "console_send"}
+    ),
+    MachineState.CHECK: frozenset(
+        {
+            "disconnect",
+            "load_job",
+            "load_file",
+            "preflight",
+            "start_job",
+            "hold",
+            "stop",
+            "console_send",
+        }
+    ),
+}
+
+
+def is_allowed(state: MachineState | str, command: str) -> bool:
+    """Return True when ``command`` may be issued in ``state``."""
+    try:
+        ms = state if isinstance(state, MachineState) else MachineState(state)
+    except ValueError:
+        return False
+    return command in ALLOWED.get(ms, frozenset())

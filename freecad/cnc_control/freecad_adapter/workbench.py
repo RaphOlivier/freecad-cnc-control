@@ -5,6 +5,7 @@ stay independent of FreeCAD. When FreeCAD is absent (tests), the workbench
 base class falls back to ``object`` so lifecycle code can still be tested.
 """
 
+import os
 import re
 from pathlib import Path
 
@@ -68,7 +69,7 @@ class CncControlWorkbench(_WorkbenchBase):
     Icon = str(_ICON)
 
     def __init__(self, host=None, bridge_factory=None, overlay_factory=None,
-                 fake_panel_factory=None) -> None:
+                 fake_panel_factory=None, developer_mode=None) -> None:
         super().__init__()
         self._host = host or FreeCADHost()
         self._bridge_factory = bridge_factory or WorkerBridge
@@ -82,6 +83,23 @@ class CncControlWorkbench(_WorkbenchBase):
         self._fake_dock = None
         self._theme_watcher = None
         self._command_registered = False
+        if developer_mode is None:
+            self._developer_mode = self._read_developer_mode(self._host)
+        else:
+            self._developer_mode = bool(developer_mode)
+
+    @staticmethod
+    def _read_developer_mode(host) -> bool:
+        if os.environ.get("CNC_CONTROL_DEV") == "1":
+            return True
+        try:
+            import FreeCAD as _FreeCAD  # type: ignore[import-not-found]
+            params = _FreeCAD.ParamGet(
+                "User parameter:BaseApp/Preferences/Mod/CNCControl"
+            )
+            return bool(params.GetBool("DeveloperMode", False))
+        except Exception:  # noqa: BLE001  # pragma: no cover - outside FreeCAD
+            return False
 
     @property
     def panel(self):
@@ -149,6 +167,7 @@ class CncControlWorkbench(_WorkbenchBase):
             job_source=post_process_selected_job,
             exported_job_source=exported_job,
             overlay=self._overlay,
+            developer_mode=self._developer_mode,
         )
         dock = QtWidgets.QDockWidget(translate("CncControl", "CNC Control"))
         self._dock = attach_dock(self._host, dock, "CncControlPanel")
@@ -169,23 +188,24 @@ class CncControlWorkbench(_WorkbenchBase):
             lambda _floating: self._apply_floating_theme()
         )
 
-        self._fake_panel = self._fake_panel_factory()
-        fake_dock = QtWidgets.QDockWidget(
-            translate("FakeGrblControl", "Fake GRBL Control (test only)")
-        )
-        self._fake_dock = attach_dock(
-            self._host, fake_dock, "FakeGrblControlPanel"
-        )
-        self._fake_dock.setWidget(self._fake_panel)
-        self._fake_dock.setAllowedAreas(QtCore.Qt.AllDockWidgetAreas)
-        self._fake_dock.setFeatures(
-            QtWidgets.QDockWidget.DockWidgetClosable
-            | QtWidgets.QDockWidget.DockWidgetMovable
-            | QtWidgets.QDockWidget.DockWidgetFloatable
-        )
-        self._fake_dock.setMinimumSize(240, 180)
-        self._fake_dock.setPalette(palette)
-        self._fake_panel.setPalette(palette)
+        if self._developer_mode:
+            self._fake_panel = self._fake_panel_factory()
+            fake_dock = QtWidgets.QDockWidget(
+                translate("FakeGrblControl", "Fake GRBL Control (test only)")
+            )
+            self._fake_dock = attach_dock(
+                self._host, fake_dock, "FakeGrblControlPanel"
+            )
+            self._fake_dock.setWidget(self._fake_panel)
+            self._fake_dock.setAllowedAreas(QtCore.Qt.AllDockWidgetAreas)
+            self._fake_dock.setFeatures(
+                QtWidgets.QDockWidget.DockWidgetClosable
+                | QtWidgets.QDockWidget.DockWidgetMovable
+                | QtWidgets.QDockWidget.DockWidgetFloatable
+            )
+            self._fake_dock.setMinimumSize(240, 180)
+            self._fake_dock.setPalette(palette)
+            self._fake_panel.setPalette(palette)
 
         self._register_commands()
         if hasattr(self, "appendToolbar"):  # pragma: no cover - FreeCAD only
@@ -197,8 +217,9 @@ class CncControlWorkbench(_WorkbenchBase):
         self.Initialize()
         self._dock.show()
         self._dock.raise_()
-        self._fake_dock.show()
-        self._fake_dock.raise_()
+        if self._fake_dock is not None:
+            self._fake_dock.show()
+            self._fake_dock.raise_()
 
     def Deactivated(self) -> None:
         """Keep the panel and link alive when another workbench is selected."""

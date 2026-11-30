@@ -47,7 +47,8 @@ _SPINDLE_ACTIONS = _override_actions(SPINDLE_OVERRIDE_COMMANDS)
 HELP_LINE = "[HLP:$$ $# $G $I $N $x=val $Nx=line $J=line $SLP $C $X $H ~ ! ? ctrl-x]"
 _AXIS_RE = re.compile(r"([XYZ])(-?\d+(?:\.\d+)?)")
 _JOG_RE = re.compile(
-    r"\$J=(?:G9[01]\s+)?([XYZ])(-?\d+(?:\.\d+)?)\s+F(\d+(?:\.\d+)?)", re.IGNORECASE
+    r"\$J=(?:(?:G2[01]|G9[01])\s*)*([XYZ])(-?\d+(?:\.\d+)?)\s*F(\d+(?:\.\d+)?)",
+    re.IGNORECASE,
 )
 
 
