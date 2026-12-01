@@ -380,13 +380,24 @@ class CncControlPanel(QtWidgets.QWidget):
         self.copy_all_log_button = QtWidgets.QPushButton(_text("Copy all"), self)
         self.copy_all_log_button.setObjectName("copy_all_log_button")
         self.copy_all_log_button.setToolTip(_text("Copy the whole log"))
+        self.export_diagnostics_button = QtWidgets.QPushButton(
+            _text("Export diagnostics"), self
+        )
+        self.export_diagnostics_button.setObjectName("export_diagnostics_button")
         log_actions.addWidget(self.copy_selected_log_button)
+        self.log_filter = QtWidgets.QComboBox(self)
+        self.log_filter.setObjectName("log_filter")
+        self.log_filter.addItem(_text("All"), "all")
+        self.log_filter.addItem(_text("Errors"), "errors")
+        self.log_filter.addItem(_text("Sent/Received"), "traffic")
+        log_actions.addWidget(self.log_filter)
         log_actions.addWidget(self.copy_all_log_button)
+        log_actions.addWidget(self.export_diagnostics_button)
         log_actions.addStretch(1)
         log_layout.addLayout(log_actions)
         self.log_list = _LogList(self)
         self.log_list.setObjectName("log_list")
-        self.log_list.setMaximumHeight(140)
+        self.log_list.setMinimumHeight(200)
         self.log_list.setSelectionMode(
             QtWidgets.QAbstractItemView.ExtendedSelection
         )
@@ -716,6 +727,16 @@ class CncControlPanel(QtWidgets.QWidget):
                 _text("Source: {source}").format(source=result.source)
             )
         return " | ".join(parts)
+
+    def export_diagnostics(self) -> None:
+        lines = [self.log_list.item(i).text() for i in range(self.log_list.count())]
+        text = "\n".join(lines)
+        self._log(_text("Diagnostics: {n} log lines").format(n=len(lines)))
+        # Copy to clipboard for convenience.
+        try:
+            QtWidgets.QApplication.clipboard().setText(text)
+        except Exception:  # noqa: BLE001
+            pass
 
     def _send_console_command(self) -> None:
         text = self.console_input.text().strip()
