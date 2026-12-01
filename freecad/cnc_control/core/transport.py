@@ -3,9 +3,11 @@
 import os
 import queue
 import socket
+import sys
 import threading
 import time
 from abc import ABC, abstractmethod
+from pathlib import Path
 from typing import Self
 
 
@@ -225,20 +227,45 @@ class PtyTransport(Transport):
         self._master_fd = None
         self._slave_fd = None
 
-def _import_serial():
-    """Import pyserial from the system or the vendored copy, or None."""
+# Directory holding the vendored pyserial. The copy is kept byte-for-byte as
+# released (its modules use absolute ``import serial`` statements), so it can
+# only be imported as the top-level package ``serial``.
+_VENDOR_DIR = Path(__file__).resolve().parents[1] / "_vendor"
+
+
+def _load_pyserial():
+    """Return ``(module, None)`` or ``(None, reason)``.
+
+    The system pyserial always wins. When it is missing (FreeCAD does not ship
+    it), the vendored copy is made importable by appending its parent
+    directory to ``sys.path`` *last*, so it can never shadow a system install.
+    """
     try:
         import serial  # type: ignore[import-not-found]
 
-        return serial
+        return serial, None
     except ImportError:
         pass
+    vendor = str(_VENDOR_DIR)
+    added = vendor not in sys.path
+    if added:
+        sys.path.append(vendor)
     try:
-        from freecad.cnc_control._vendor import serial as vendored  # type: ignore[import-not-found]
+        import serial  # type: ignore[import-not-found]
 
-        return vendored
-    except ImportError:
-        return None
+        return serial, None  # stays on sys.path: pyserial imports submodules lazily
+    except ImportError as exc:
+        if added:
+            sys.path.remove(vendor)  # do not leave a useless entry behind
+        return None, (
+            f"pyserial is not installed and the vendored copy in {vendor} "
+            f"could not be imported ({exc})"
+        )
+
+
+def _import_serial():
+    """Return the pyserial module (system or vendored), or None."""
+    return _load_pyserial()[0]
 
 
 def list_serial_ports() -> list[tuple[str, str]]:
@@ -247,22 +274,16 @@ def list_serial_ports() -> list[tuple[str, str]]:
     Enumeration is read-only and safe to call from the GUI. An empty list is
     returned when pyserial is unavailable or the platform cannot enumerate.
     """
-    serial = _import_serial()
-    if serial is None:
+    if _import_serial() is None:
         return []
     try:
-        from serial.tools import list_ports
-    except Exception:  # noqa: BLE001 - never break the GUI over enumeration
-        try:
-            from freecad.cnc_control._vendor.serial.tools import list_ports
-        except Exception:  # noqa: BLE001
-            return []
-    try:
+        from serial.tools import list_ports  # type: ignore[import-not-found]
+
         return [
             (entry.device, entry.description or entry.device)
             for entry in list_ports.comports()
         ]
-    except Exception:  # noqa: BLE001 - platform-specific enumeration errors
+    except Exception:  # noqa: BLE001 - never break the GUI over enumeration
         return []
 
 
@@ -280,11 +301,9 @@ class SerialTransport(Transport):
         self._serial = None
 
     def open(self) -> None:
-        serial = _import_serial()  # deferred: keeps the package importable without pyserial
+        serial, reason = _load_pyserial()  # deferred: the package imports without pyserial
         if serial is None:
-            raise TransportError(
-                "pyserial is not available: install it or use the vendored copy"
-            )
+            raise TransportError(reason)
         self._serial = serial.serial_for_url(
             self._port, baudrate=self._baudrate, timeout=0.05
         )

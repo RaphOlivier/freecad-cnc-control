@@ -6,6 +6,8 @@ STATUS: DONE
 - 2026-11-09: public GitHub repository created (README only). Owner machine: Kubuntu, git, gh, Python 3.14 installed.
 - 2026-11-10: handoff package for the orchestrator written (docs/handoff/). No code written yet.
 
+- 2026-12-01: pyserial. The owner checked that FreeCAD's Python has no `serial` module, so the vendored copy added in `0.0.18` mattered, but it could not be imported (absolute `import serial` inside the vendored package; `_import_serial()` returned `None` and the error message wrongly told the user to use the vendored copy). Fixed in `core/transport.py` (`_load_pyserial`: system copy first, then `_vendor` appended to `sys.path`, removed again on failure; the error now states the cause) with `tests/core/test_vendored_pyserial.py` (vendored copy used when the system has none, loopback and port enumeration through it, system copy wins, clear error when missing everywhere, licence kept). Also made `test_jog_backlog.py` stable (its fake controller slept while reading, delaying the `0x85` it was timing). 201 core/tools + 86 GUI tests pass, `ruff` clean. Not published: `package.xml` is unchanged. Owner check after refreshing the add-on in FreeCAD: open the Python console and run `from freecad.cnc_control.core import transport; print(transport._import_serial())`; it must print a module whose path ends with `_vendor/serial/__init__.py`.
+
 ## Next
 E0 in docs/LAUNCH_PROMPT.md (repository skeleton, CI on 3 systems).
 - 2026-11-11: handoff package merged into main (commit 6bf35dd, by the owner).

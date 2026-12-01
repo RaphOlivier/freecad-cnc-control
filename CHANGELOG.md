@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here, in reverse chronological order.
 
+## [Unreleased]
+
+### Fixed
+- The vendored pyserial in `_vendor/` could never be imported: its modules use absolute `import serial`, so `_import_serial()` returned `None` whenever pyserial was not installed system-wide (the case inside FreeCAD) and serial connections failed with a misleading message. The loader now appends the `_vendor` directory to `sys.path` last, so a system install always wins, and reports why the import failed.
+- `tests/core/test_jog_backlog.py` was timing-flaky: its fake controller slept while handling a jog step and therefore read the `0x85` cancel byte late.
+
 ## [0.0.18] - 2026-11-30
 
 ### Added
