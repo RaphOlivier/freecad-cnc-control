@@ -198,6 +198,7 @@ class Worker:
             "jog": self._handle_jog,
             "status": self._handle_status,
             "settings": self._handle_settings,
+            "write_setting": self._handle_write_setting,
             "preflight": self._handle_preflight,
             "stream": self._handle_stream,
             "heartbeat": self._handle_heartbeat,
@@ -561,6 +562,25 @@ class Worker:
                 "limits": limits.as_dict() if limits is not None else None,
             }
         )
+        return True
+
+    def _handle_write_setting(self, params: dict) -> bool:
+        if self._connection is None:
+            self.emit_error("not_connected")
+            return True
+        code = params.get("code")
+        value = params.get("value")
+        if not isinstance(code, str) or not isinstance(value, (int, float)):
+            self.emit_error("invalid_command", command="write_setting")
+            return True
+        line = f"${code}={value}"
+        try:
+            parsed = self._connection.send_line(line, timeout=params.get("timeout") or 10.0)
+        except (TimeoutError, ConnectionError, ResponseDesync) as exc:
+            self.emit_error("response_timeout", command="write_setting", message=str(exc))
+            return True
+        self._emit({"event": "setting_written", "code": code, "value": value,
+                    "response": _response_payload(parsed)})
         return True
 
     def _handle_preflight(self, params: dict) -> bool:

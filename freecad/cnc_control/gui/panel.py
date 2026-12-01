@@ -254,6 +254,13 @@ class CncControlPanel(QtWidgets.QWidget):
             status_layout.addRow(label, widget)
         connection_layout.addWidget(status)
 
+        settings_box = QtWidgets.QGroupBox(_text("GRBL settings ($$)"), self)
+        settings_layout = QtWidgets.QVBoxLayout(settings_box)
+        self.read_settings_button = QtWidgets.QPushButton(_text("Read settings"), self)
+        self.read_settings_button.setObjectName("read_settings_button")
+        settings_layout.addWidget(self.read_settings_button)
+        connection_layout.addWidget(settings_box)
+
         realtime = QtWidgets.QGroupBox(_text("Program control"), self)
         realtime_layout = QtWidgets.QHBoxLayout(realtime)
         self.hold_button = QtWidgets.QPushButton(_text("Hold / pause"), realtime)
@@ -459,6 +466,8 @@ class CncControlPanel(QtWidgets.QWidget):
             self.fake_grbl_button.clicked.connect(self.connect_fake_grbl)
         self.connect_button.clicked.connect(self.connect)
         self.disconnect_button.clicked.connect(self.disconnect)
+        if hasattr(self, "read_settings_button") and self.read_settings_button is not None:
+            self.read_settings_button.clicked.connect(self.read_settings)
         self.send_job_button.clicked.connect(self.load_cam_job)
         self.load_file_button.clicked.connect(self.load_gcode_file)
         self.start_job_button.clicked.connect(self.start_job)
@@ -723,6 +732,9 @@ class CncControlPanel(QtWidgets.QWidget):
         self._bridge.submit({"cmd": "send", "params": {"line": text}})
         self.console_input.clear()
 
+    def read_settings(self) -> None:
+        self._bridge.submit({"cmd": "settings"})
+
     def _poll_status(self) -> None:
         if self._streaming:
             # A normal "status" command would sit behind the stream in the
@@ -876,6 +888,17 @@ class CncControlPanel(QtWidgets.QWidget):
                     axis=event.get("axis", ""),
                     distance=event.get("distance", ""),
                     feed=event.get("feed", ""),
+                )
+            )
+        elif kind == "settings":
+            values = event.get("values", {})
+            self._log(_text("GRBL settings: {n} entries").format(n=len(values)))
+            for code, value in sorted(values.items()):
+                self._log(f"  ${code}={value}")
+        elif kind == "setting_written":
+            self._log(
+                _text("Wrote ${code}={value}").format(
+                    code=event.get("code"), value=event.get("value")
                 )
             )
         elif kind == "realtime":
