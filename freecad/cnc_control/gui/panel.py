@@ -123,42 +123,20 @@ class CncControlPanel(QtWidgets.QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
 
         # --- Fixed header: always visible, even while scrolling tabs -------
-        header = QtWidgets.QWidget(self)
-        header.setObjectName("cnc_header")
-        header_layout = QtWidgets.QVBoxLayout(header)
-        header_layout.setContentsMargins(4, 4, 4, 4)
+        from freecad.cnc_control.gui.header import HeaderWidget
 
-        link_row = QtWidgets.QHBoxLayout()
-        self.header_link = QtWidgets.QLabel(_text("Disconnected"), header)
-        link_row.addWidget(self.header_link)
-        link_row.addStretch(1)
-        header_layout.addLayout(link_row)
-
-        state_row = QtWidgets.QHBoxLayout()
-        self.header_state = QtWidgets.QLabel(_text("Idle"), header)
-        state_row.addWidget(self.header_state)
-        state_row.addStretch(1)
-        self.header_hold_button = QtWidgets.QPushButton(_text("Hold"), header)
-        self.header_resume_button = QtWidgets.QPushButton(_text("Resume"), header)
-        self.header_stop_button = QtWidgets.QPushButton(_text("Stop"), header)
-        state_row.addWidget(self.header_hold_button)
-        state_row.addWidget(self.header_resume_button)
-        state_row.addWidget(self.header_stop_button)
-        header_layout.addLayout(state_row)
-
-        pos_row = QtWidgets.QHBoxLayout()
-        self.header_position = QtWidgets.QLabel(_text("X 0.000  Y 0.000  Z 0.000"), header)
-        pos_row.addWidget(self.header_position)
-        pos_row.addStretch(1)
-        header_layout.addLayout(pos_row)
-
-        self.alert_banner = QtWidgets.QLabel("", header)
-        self.alert_banner.setObjectName("cnc_alert_banner")
-        self.alert_banner.setVisible(False)
-        self.alert_banner.setWordWrap(True)
-        header_layout.addWidget(self.alert_banner)
-
-        outer.addWidget(header)
+        self.header = HeaderWidget(self)
+        self.header.link_label.setText(_text("Disconnected"))
+        self.header.state_label.setText(_text("Idle"))
+        outer.addWidget(self.header)
+        # Keep legacy attribute aliases for existing code/tests.
+        self.header_link = self.header.link_label
+        self.header_state = self.header.state_label
+        self.header_position = self.header.position_label
+        self.alert_banner = self.header.alert_banner
+        self.header_hold_button = self.header.hold_button
+        self.header_resume_button = self.header.resume_button
+        self.header_stop_button = self.header.stop_button
 
         self._scroll = QtWidgets.QScrollArea(self)
         self._scroll.setObjectName("cnc_scroll_area")
