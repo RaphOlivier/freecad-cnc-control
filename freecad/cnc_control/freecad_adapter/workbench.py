@@ -175,6 +175,7 @@ class CncControlWorkbench(_WorkbenchBase):
             overlay=self._overlay,
             developer_mode=self._developer_mode,
         )
+        self._panel.set_developer_mode_callback(self._set_developer_mode)
         dock = QtWidgets.QDockWidget(translate("CncControl", "CNC Control"))
         self._dock = attach_dock(self._host, dock, "CncControlPanel")
         self._dock.setWidget(self._panel)
@@ -194,24 +195,25 @@ class CncControlWorkbench(_WorkbenchBase):
             lambda _floating: self._apply_floating_theme()
         )
 
-        if self._developer_mode:
-            self._fake_panel = self._fake_panel_factory()
-            fake_dock = QtWidgets.QDockWidget(
-                translate("FakeGrblControl", "Fake GRBL Control (test only)")
-            )
-            self._fake_dock = attach_dock(
-                self._host, fake_dock, "FakeGrblControlPanel"
-            )
-            self._fake_dock.setWidget(self._fake_panel)
-            self._fake_dock.setAllowedAreas(QtCore.Qt.AllDockWidgetAreas)
-            self._fake_dock.setFeatures(
-                QtWidgets.QDockWidget.DockWidgetClosable
-                | QtWidgets.QDockWidget.DockWidgetMovable
-                | QtWidgets.QDockWidget.DockWidgetFloatable
-            )
-            self._fake_dock.setMinimumSize(240, 180)
-            self._fake_dock.setPalette(palette)
-            self._fake_panel.setPalette(palette)
+        self._fake_panel = self._fake_panel_factory()
+        fake_dock = QtWidgets.QDockWidget(
+            translate("FakeGrblControl", "Fake GRBL Control (test only)")
+        )
+        self._fake_dock = attach_dock(
+            self._host, fake_dock, "FakeGrblControlPanel"
+        )
+        self._fake_dock.setWidget(self._fake_panel)
+        self._fake_dock.setAllowedAreas(QtCore.Qt.AllDockWidgetAreas)
+        self._fake_dock.setFeatures(
+            QtWidgets.QDockWidget.DockWidgetClosable
+            | QtWidgets.QDockWidget.DockWidgetMovable
+            | QtWidgets.QDockWidget.DockWidgetFloatable
+        )
+        self._fake_dock.setMinimumSize(240, 180)
+        self._fake_dock.setPalette(palette)
+        self._fake_panel.setPalette(palette)
+        if not self._developer_mode:
+            self._fake_dock.hide()
 
         self._register_commands()
         if hasattr(self, "appendToolbar"):  # pragma: no cover - FreeCAD only
@@ -220,12 +222,23 @@ class CncControlWorkbench(_WorkbenchBase):
             self.appendMenu("CNC", ["CNC Machine"] + MACHINE_MENU)
             self.appendMenu("CNC", ["CNC Job"] + JOB_MENU)
 
+    def _set_developer_mode(self, enabled: bool) -> None:
+        self._developer_mode = bool(enabled)
+        if self._fake_dock is not None:
+            if enabled:
+                self._fake_dock.show()
+                self._fake_dock.raise_()
+            else:
+                self._fake_dock.hide()
+        if self._panel is not None and hasattr(self._panel, "set_developer_mode_ui"):
+            self._panel.set_developer_mode_ui(enabled)
+
     def Activated(self) -> None:
         """Show the panel when the workbench becomes active."""
         self.Initialize()
         self._dock.show()
         self._dock.raise_()
-        if self._fake_dock is not None:
+        if self._fake_dock is not None and self._developer_mode:
             self._fake_dock.show()
             self._fake_dock.raise_()
 

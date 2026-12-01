@@ -78,6 +78,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self._overlay = overlay
         self._port_lister = port_lister or list_serial_ports
         self._developer_mode = bool(developer_mode)
+        self._developer_mode_callback = None
         self._job_lines: list[str] | None = None
         self._last_result: PostResult | None = None
         self._estimate: JobEstimate | None = None
@@ -251,6 +252,13 @@ class CncControlPanel(QtWidgets.QWidget):
         )
         settings_layout.addWidget(self.settings_table)
         connection_layout.addWidget(settings_box)
+
+        self.developer_mode_checkbox = QtWidgets.QCheckBox(
+            _text("Developer mode (test controls)"), self
+        )
+        self.developer_mode_checkbox.setObjectName("developer_mode_checkbox")
+        self.developer_mode_checkbox.setChecked(self._developer_mode)
+        connection_layout.addWidget(self.developer_mode_checkbox)
 
         realtime = QtWidgets.QGroupBox(_text("Program control"), self)
         realtime_layout = QtWidgets.QHBoxLayout(realtime)
@@ -489,6 +497,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self.copy_all_log_button.clicked.connect(self.copy_all_log)
         self.console_send_button.clicked.connect(self._send_console_command)
         self.console_input.returnPressed.connect(self._send_console_command)
+        self.developer_mode_checkbox.toggled.connect(self._on_developer_mode_toggled)
         self.log_list.copy_requested.connect(self.copy_selected_log)
         self.log_list.copy_all_requested.connect(self.copy_all_log)
         self.log_list.customContextMenuRequested.connect(self._show_log_menu)
@@ -717,6 +726,16 @@ class CncControlPanel(QtWidgets.QWidget):
         )
         return result
 
+    def set_developer_mode_callback(self, callback) -> None:
+        self._developer_mode_callback = callback
+
+    def set_developer_mode_ui(self, enabled: bool) -> None:
+        self._developer_mode = bool(enabled)
+        if hasattr(self, "developer_mode_checkbox"):
+            self.developer_mode_checkbox.setChecked(bool(enabled))
+        if self.fake_grbl_button is not None:
+            self.fake_grbl_button.setVisible(bool(enabled))
+
     def _set_job_actions_enabled(self, enabled: bool) -> None:
         """Keep Start and Re-run available only for an idle loaded program."""
         ready = enabled and bool(self._job_lines)
@@ -773,6 +792,31 @@ class CncControlPanel(QtWidgets.QWidget):
             QtWidgets.QApplication.clipboard().setText(text)
         except Exception:  # noqa: BLE001
             pass
+
+    def _on_developer_mode_toggled(self, enabled: bool) -> None:
+        self._developer_mode = bool(enabled)
+        if self.fake_grbl_button is not None:
+            self.fake_grbl_button.setVisible(bool(enabled))
+        if self._developer_mode_callback is not None:
+            self._developer_mode_callback(bool(enabled))
+        # Persist the choice in FreeCAD preferences when available.
+        try:
+            import FreeCAD as _FreeCAD  # type: ignore[import-not-found]
+
+            params = _FreeCAD.ParamGet(
+                "User parameter:BaseApp/Preferences/Mod/CNCControl"
+            )
+            params.SetBool("DeveloperMode", bool(enabled))
+        except Exception:  # noqa: BLE001
+            pass
+        if self.fake_grbl_button is None:
+            self._log(
+                _text(
+                    "Developer mode {state}: restart FreeCAD to apply.".format(
+                        state="enabled" if enabled else "disabled"
+                    )
+                )
+            )
 
     def _send_console_command(self) -> None:
         text = self.console_input.text().strip()

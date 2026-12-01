@@ -53,8 +53,8 @@ def test_workbench_hides_fake_control_without_developer_mode(qapp):
         host=host, bridge_factory=FakeBridge, developer_mode=False
     )
     wb.Activated()
-    assert wb.fake_control_panel is None
-    assert wb._fake_dock is None
+    assert wb._fake_dock is not None
+    assert wb._fake_dock.isHidden() is True
 
 
 def test_workbench_creates_one_dock_and_starts_the_bridge(qapp):
