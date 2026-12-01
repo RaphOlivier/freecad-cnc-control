@@ -1070,7 +1070,7 @@ class CncControlPanel(QtWidgets.QWidget):
                 or event.get("command")
                 or ""
             )
-            self._log(f"{code}: {detail}")
+            self._log(f"{code}: {detail}", kind="error")
             # Build a human-readable alert with action hint.
             alert = f"{code}: {detail}"
             if isinstance(code, str) and code.startswith("grbl_error:"):
