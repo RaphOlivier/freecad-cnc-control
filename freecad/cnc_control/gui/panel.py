@@ -297,7 +297,16 @@ class CncControlPanel(QtWidgets.QWidget):
         self.feed_spin = QtWidgets.QDoubleSpinBox(jog)
         self.feed_spin.setRange(1.0, 5000.0)
         self.feed_spin.setValue(100.0)
+        step_buttons = QtWidgets.QHBoxLayout()
+        for value in (0.01, 0.1, 1.0, 10.0, 100.0):
+            button = QtWidgets.QPushButton(f"{value:g}", jog)
+            button.setCheckable(True)
+            button.clicked.connect(
+                lambda _checked=False, v=value: self.step_spin.setValue(v)
+            )
+            step_buttons.addWidget(button)
         jog_form.addRow(_text("Step (mm)"), self.step_spin)
+        jog_form.addRow(step_buttons)
         jog_form.addRow(_text("Feed (mm/min)"), self.feed_spin)
         grid = QtWidgets.QGridLayout()
         self.jog_buttons: dict[tuple[str, int], QtWidgets.QPushButton] = {}
