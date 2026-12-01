@@ -6,9 +6,8 @@ state, position and the safety buttons (Hold / Resume / Stop) at all times.
 
 from __future__ import annotations
 
-from freecad.cnc_control.freecad_adapter.qt import QtCore, QtWidgets
-
 from freecad.cnc_control.freecad_adapter.host import translate
+from freecad.cnc_control.freecad_adapter.qt import QtWidgets
 
 _CONTEXT = "CncControl"
 
@@ -61,7 +60,7 @@ class HeaderWidget(QtWidgets.QWidget):
 
     def set_position(self, x: float, y: float, z: float) -> None:
         self.position_label.setText(
-            "X {:.3f}  Y {:.3f}  Z {:.3f}".format(x, y, z)
+            f"X {x:.3f}  Y {y:.3f}  Z {z:.3f}"
         )
 
     def show_alert(self, text: str) -> None:

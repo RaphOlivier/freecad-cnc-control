@@ -4,6 +4,7 @@ import time
 from pathlib import Path
 
 from freecad.cnc_control.core.cam_post import PostResult
+from freecad.cnc_control.core.grbl_messages import describe_alarm, describe_error
 from freecad.cnc_control.core.job_time import (
     JobClock,
     JobEstimate,
@@ -790,7 +791,7 @@ class CncControlPanel(QtWidgets.QWidget):
         # Copy to clipboard for convenience.
         try:
             QtWidgets.QApplication.clipboard().setText(text)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
 
     def _on_developer_mode_toggled(self, enabled: bool) -> None:
@@ -807,7 +808,7 @@ class CncControlPanel(QtWidgets.QWidget):
                 "User parameter:BaseApp/Preferences/Mod/CNCControl"
             )
             params.SetBool("DeveloperMode", bool(enabled))
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001, S110
             pass
         if self.fake_grbl_button is None:
             self._log(
@@ -943,7 +944,12 @@ class CncControlPanel(QtWidgets.QWidget):
                 self.header_position.setText(
                     "X {:.3f}  Y {:.3f}  Z {:.3f}".format(*mpos)
                 )
-            if state.lower().startswith("check") and not self._check_mode_warned:
+                self.mpos_value.setText(", ".join(f"{value:.3f}" for value in mpos))
+            wpos = event.get("wpos")
+            if wpos is not None and self._overlay is not None:
+                self._overlay.set_tool_position(wpos)
+            state_lower = state.lower()
+            if state_lower.startswith("check") and not self._check_mode_warned:
                 self._check_mode_warned = True
                 self._log(
                     _text(
@@ -951,12 +957,20 @@ class CncControlPanel(QtWidgets.QWidget):
                         "Use Reset or $X to exit."
                     )
                 )
-            mpos = event.get("mpos")
-            if mpos is not None:
-                self.mpos_value.setText(", ".join(f"{value:.3f}" for value in mpos))
-            wpos = event.get("wpos")
-            if wpos is not None and self._overlay is not None:
-                self._overlay.set_tool_position(wpos)
+            if state_lower.startswith("alarm"):
+                alarm_code = None
+                if ":" in state:
+                    try:
+                        alarm_code = int(state.split(":", 1)[1])
+                    except Exception:  # noqa: BLE001
+                        alarm_code = None
+                if alarm_code is not None:
+                    desc, action = describe_alarm(alarm_code)
+                    self.header.show_alert(f"Alarm {alarm_code}: {desc} — {action}")
+                else:
+                    self.header.show_alert(state)
+            elif state_lower in {"idle", "run", "jog", "hold", "door", "home", "sleep"}:
+                self.header.clear_alert()
             overrides = event.get("overrides")
             if overrides is not None and len(overrides) == 3:
                 self.overrides_value.setText(
@@ -989,8 +1003,16 @@ class CncControlPanel(QtWidgets.QWidget):
                 or ""
             )
             self._log(f"{code}: {detail}")
-            self.alert_banner.setText(f"{code}: {detail}")
-            self.alert_banner.setVisible(True)
+            # Build a human-readable alert with action hint.
+            alert = f"{code}: {detail}"
+            if isinstance(code, str) and code.startswith("grbl_error:"):
+                try:
+                    num = int(code.split(":", 1)[1])
+                    desc, action = describe_error(num)
+                    alert = f"Error {num}: {desc} — {action}"
+                except Exception:  # noqa: BLE001, S110
+                    pass
+            self.header.show_alert(alert)
             if code in {"response_timeout", "preflight_unavailable"}:
                 self._jog_pending = False
         elif kind == "jog":

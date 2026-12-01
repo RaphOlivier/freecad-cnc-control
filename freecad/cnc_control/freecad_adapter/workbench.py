@@ -14,10 +14,9 @@ from freecad.cnc_control.freecad_adapter.cam import (
     post_process_selected_job,
 )
 from freecad.cnc_control.freecad_adapter.commands import (
-    register_all_commands,
-    command_name,
-    MACHINE_MENU,
     JOB_MENU,
+    MACHINE_MENU,
+    register_all_commands,
 )
 from freecad.cnc_control.freecad_adapter.host import FreeCADHost, attach_dock, translate
 from freecad.cnc_control.freecad_adapter.path_overlay import PathOverlay
