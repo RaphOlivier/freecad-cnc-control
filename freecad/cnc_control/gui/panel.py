@@ -236,11 +236,19 @@ class CncControlPanel(QtWidgets.QWidget):
         settings_layout = QtWidgets.QVBoxLayout(settings_box)
         self.read_settings_button = QtWidgets.QPushButton(_text("Read settings"), self)
         self.read_settings_button.setObjectName("read_settings_button")
-        settings_layout.addWidget(self.read_settings_button)
+        self.write_settings_button = QtWidgets.QPushButton(_text("Write selected"), self)
+        self.write_settings_button.setObjectName("write_settings_button")
+        settings_buttons = QtWidgets.QHBoxLayout()
+        settings_buttons.addWidget(self.read_settings_button)
+        settings_buttons.addWidget(self.write_settings_button)
+        settings_layout.addLayout(settings_buttons)
         self.settings_table = QtWidgets.QTableWidget(self)
         self.settings_table.setObjectName("settings_table")
         self.settings_table.setColumnCount(2)
         self.settings_table.setHorizontalHeaderLabels([_text("Code"), _text("Value")])
+        self.settings_table.setEditTriggers(
+            QtWidgets.QAbstractItemView.DoubleClicked
+        )
         settings_layout.addWidget(self.settings_table)
         connection_layout.addWidget(settings_box)
 
@@ -471,6 +479,8 @@ class CncControlPanel(QtWidgets.QWidget):
         self.disconnect_button.clicked.connect(self.disconnect)
         if hasattr(self, "read_settings_button") and self.read_settings_button is not None:
             self.read_settings_button.clicked.connect(self.read_settings)
+        if hasattr(self, "write_settings_button") and self.write_settings_button is not None:
+            self.write_settings_button.clicked.connect(self.write_selected_setting)
         self.send_job_button.clicked.connect(self.load_cam_job)
         self.load_file_button.clicked.connect(self.load_gcode_file)
         self.start_job_button.clicked.connect(self.start_job)
@@ -774,6 +784,25 @@ class CncControlPanel(QtWidgets.QWidget):
     def read_settings(self) -> None:
         self._bridge.submit({"cmd": "settings"})
 
+    def write_selected_setting(self) -> None:
+        row = self.settings_table.currentRow()
+        if row < 0:
+            self._log(_text("No setting selected"))
+            return
+        code_item = self.settings_table.item(row, 0)
+        value_item = self.settings_table.item(row, 1)
+        if code_item is None or value_item is None:
+            return
+        code = code_item.text()
+        try:
+            value = float(value_item.text())
+        except ValueError:
+            self._log(_text("Invalid value"))
+            return
+        self._bridge.submit(
+            {"cmd": "write_setting", "params": {"code": code, "value": value}}
+        )
+
     def _poll_status(self) -> None:
         if self._streaming:
             # A normal "status" command would sit behind the stream in the
@@ -942,6 +971,8 @@ class CncControlPanel(QtWidgets.QWidget):
                     code=event.get("code"), value=event.get("value")
                 )
             )
+            # Refresh the settings table.
+            self.read_settings()
         elif kind == "realtime":
             if event.get("command") != "status_query":
                 self._log(
