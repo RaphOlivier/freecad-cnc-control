@@ -121,6 +121,45 @@ class CncControlPanel(QtWidgets.QWidget):
     def _build_ui(self) -> None:
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
+
+        # --- Fixed header: always visible, even while scrolling tabs -------
+        header = QtWidgets.QWidget(self)
+        header.setObjectName("cnc_header")
+        header_layout = QtWidgets.QVBoxLayout(header)
+        header_layout.setContentsMargins(4, 4, 4, 4)
+
+        link_row = QtWidgets.QHBoxLayout()
+        self.header_link = QtWidgets.QLabel(_text("Disconnected"), header)
+        link_row.addWidget(self.header_link)
+        link_row.addStretch(1)
+        header_layout.addLayout(link_row)
+
+        state_row = QtWidgets.QHBoxLayout()
+        self.header_state = QtWidgets.QLabel(_text("Idle"), header)
+        state_row.addWidget(self.header_state)
+        state_row.addStretch(1)
+        self.header_hold_button = QtWidgets.QPushButton(_text("Hold"), header)
+        self.header_resume_button = QtWidgets.QPushButton(_text("Resume"), header)
+        self.header_stop_button = QtWidgets.QPushButton(_text("Stop"), header)
+        state_row.addWidget(self.header_hold_button)
+        state_row.addWidget(self.header_resume_button)
+        state_row.addWidget(self.header_stop_button)
+        header_layout.addLayout(state_row)
+
+        pos_row = QtWidgets.QHBoxLayout()
+        self.header_position = QtWidgets.QLabel(_text("X 0.000  Y 0.000  Z 0.000"), header)
+        pos_row.addWidget(self.header_position)
+        pos_row.addStretch(1)
+        header_layout.addLayout(pos_row)
+
+        self.alert_banner = QtWidgets.QLabel("", header)
+        self.alert_banner.setObjectName("cnc_alert_banner")
+        self.alert_banner.setVisible(False)
+        self.alert_banner.setWordWrap(True)
+        header_layout.addWidget(self.alert_banner)
+
+        outer.addWidget(header)
+
         self._scroll = QtWidgets.QScrollArea(self)
         self._scroll.setObjectName("cnc_scroll_area")
         self._scroll.setWidgetResizable(True)
@@ -147,10 +186,10 @@ class CncControlPanel(QtWidgets.QWidget):
             self.tabs.addTab(tab, _text(title))
             return tab_layout
 
-        connection_layout = make_tab("Connection", "tab_connection")
-        program_layout = make_tab("Program", "tab_program")
-        jog_layout = make_tab("Jog", "tab_jog")
-        log_layout = make_tab("Log", "tab_log")
+        connection_layout = make_tab("Machine", "tab_machine")
+        program_layout = make_tab("Job", "tab_job")
+        jog_layout = make_tab("Console", "tab_console")
+        log_layout = make_tab("Settings", "tab_settings")
 
         connection = QtWidgets.QGroupBox(_text("Connection"), self)
         form = QtWidgets.QFormLayout(connection)
@@ -354,6 +393,17 @@ class CncControlPanel(QtWidgets.QWidget):
         )
         self.log_list.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         log_layout.addWidget(self.log_list)
+
+        console_row = QtWidgets.QHBoxLayout()
+        self.console_input = QtWidgets.QLineEdit(self)
+        self.console_input.setObjectName("console_input")
+        self.console_input.setPlaceholderText(_text("Manual G-code command"))
+        self.console_send_button = QtWidgets.QPushButton(_text("Send"), self)
+        self.console_send_button.setObjectName("console_send_button")
+        console_row.addWidget(self.console_input)
+        console_row.addWidget(self.console_send_button)
+        log_layout.addLayout(console_row)
+
         self._on_transport_changed()
 
     def _apply_icons(self) -> None:
@@ -415,6 +465,8 @@ class CncControlPanel(QtWidgets.QWidget):
         self.rerun_button.clicked.connect(self.rerun_program)
         self.copy_selected_log_button.clicked.connect(self.copy_selected_log)
         self.copy_all_log_button.clicked.connect(self.copy_all_log)
+        self.console_send_button.clicked.connect(self._send_console_command)
+        self.console_input.returnPressed.connect(self._send_console_command)
         self.log_list.copy_requested.connect(self.copy_selected_log)
         self.log_list.copy_all_requested.connect(self.copy_all_log)
         self.log_list.customContextMenuRequested.connect(self._show_log_menu)
@@ -425,6 +477,9 @@ class CncControlPanel(QtWidgets.QWidget):
         self.hold_button.clicked.connect(lambda: self._bridge.realtime("hold"))
         self.resume_button.clicked.connect(lambda: self._bridge.realtime("resume"))
         self.reset_button.clicked.connect(lambda: self._bridge.realtime("reset"))
+        self.header_hold_button.clicked.connect(lambda: self._bridge.realtime("hold"))
+        self.header_resume_button.clicked.connect(lambda: self._bridge.realtime("resume"))
+        self.header_stop_button.clicked.connect(lambda: self._bridge.realtime("reset"))
         self.jog_cancel_button.clicked.connect(
             lambda: self._bridge.realtime("jog_cancel")
         )
@@ -661,6 +716,13 @@ class CncControlPanel(QtWidgets.QWidget):
             )
         return " | ".join(parts)
 
+    def _send_console_command(self) -> None:
+        text = self.console_input.text().strip()
+        if not text:
+            return
+        self._bridge.submit({"cmd": "send", "params": {"line": text}})
+        self.console_input.clear()
+
     def _poll_status(self) -> None:
         if self._streaming:
             # A normal "status" command would sit behind the stream in the
@@ -715,6 +777,7 @@ class CncControlPanel(QtWidgets.QWidget):
         kind = event.get("event")
         if kind == "connection_state":
             self.state_value.setText(str(event.get("value", "")))
+            self.header_link.setText(str(event.get("value", "")))
             if event.get("value") == "disconnected":
                 self._streaming = False
                 self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
@@ -750,6 +813,12 @@ class CncControlPanel(QtWidgets.QWidget):
         elif kind == "status":
             state = str(event.get("state", ""))
             self.machine_state_value.setText(state)
+            self.header_state.setText(state or "-")
+            mpos = event.get("mpos")
+            if mpos is not None:
+                self.header_position.setText(
+                    "X {:.3f}  Y {:.3f}  Z {:.3f}".format(*mpos)
+                )
             if state.lower().startswith("check") and not self._check_mode_warned:
                 self._check_mode_warned = True
                 self._log(
@@ -796,6 +865,8 @@ class CncControlPanel(QtWidgets.QWidget):
                 or ""
             )
             self._log(f"{code}: {detail}")
+            self.alert_banner.setText(f"{code}: {detail}")
+            self.alert_banner.setVisible(True)
             if code in {"response_timeout", "preflight_unavailable"}:
                 self._jog_pending = False
         elif kind == "jog":

@@ -378,12 +378,12 @@ def test_panel_groups_options_in_tabs(qapp):
 
     assert panel.tabs.count() == 4
     assert [panel.tabs.tabText(i) for i in range(panel.tabs.count())] == [
-        "Connection",
-        "Program",
-        "Jog",
-        "Log",
+        "Machine",
+        "Job",
+        "Console",
+        "Settings",
     ]
-    for name in ("tab_connection", "tab_program", "tab_jog", "tab_log"):
+    for name in ("tab_machine", "tab_job", "tab_console", "tab_settings"):
         assert panel.findChild(QtWidgets.QWidget, name) is not None
 
 
