@@ -50,6 +50,10 @@ class HeaderWidget(QtWidgets.QWidget):
         self.alert_banner.setObjectName("cnc_alert_banner")
         self.alert_banner.setVisible(False)
         self.alert_banner.setWordWrap(True)
+        self.alert_banner.setStyleSheet(
+            "QLabel#cnc_alert_banner { background: #7a1f1f; color: white; "
+            "padding: 4px; border-radius: 2px; font-weight: bold; }"
+        )
         layout.addWidget(self.alert_banner)
 
     def set_link(self, text: str) -> None:
