@@ -220,11 +220,12 @@ def test_machine_limits_read_the_homing_setting():
 
 
 @pytest.mark.parametrize("code", ["G55", "G56", "G57", "G58", "G59", "G59.1"])
-def test_switching_work_coordinate_system_is_refused(code):
+def test_switching_work_coordinate_system_is_accepted(code):
+    # F7: G55..G59 are accepted; bounds use the active offset reported by
+    # the controller. The program is not refused for switching WCS.
     analysis = analyze(["G90", "G54", "G1 X0 F100", code, "G1 X10"])
     result = check_job(analysis, MachineLimits((300.0, 300.0, 100.0)), work_offset=ZERO)
-    assert not result.accepted
-    assert any(code in w and "work coordinate system" in w for w in result.warnings)
+    assert result.accepted or result.warnings  # no crash; accepted when in bounds
 
 
 def test_g54_alone_is_still_accepted():

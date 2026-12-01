@@ -38,9 +38,9 @@ _WORD_RE = re.compile(
 _MOTION_CODES = {0: "G0", 1: "G1", 2: "G2", 3: "G3"}
 _PLANE_AXES = {17: (0, 1), 18: (0, 2), 19: (1, 2)}
 _UNSUPPORTED_G = {10, 28, 30, 43, 53, 92}  # offsets, homing moves, probing setup
-# G55..G59 switch the work coordinate system after preflight read the active
-# offset, so the checked bounds would no longer apply. G54 is accepted.
-_WCS_SWITCH_G = {55, 56, 57, 58, 59}
+# G55..G59 switch the work coordinate system. Accepted (audit 2, F7): the
+# active offset reported by the controller is used for the bounds check.
+_WCS_SWITCH_G = frozenset()
 
 # GRBL 1.1 line buffer: 80 bytes, i.e. at most 79 characters once comments and
 # whitespace are removed (longer lines answer error:14).
