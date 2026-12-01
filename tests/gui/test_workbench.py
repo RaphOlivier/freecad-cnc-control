@@ -240,7 +240,7 @@ def test_workbench_registers_send_job_command(qapp, monkeypatch):
     wb.Activated()
 
     name = "CNCControl_SendJob"
-    assert list(gui.commands) == [name]
+    assert name in gui.commands
     command = gui.commands[name]
     assert command.IsActive() is True
     assert command.GetResources()["Pixmap"].endswith("CNCControl.svg")

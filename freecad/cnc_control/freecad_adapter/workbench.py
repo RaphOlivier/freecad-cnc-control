@@ -13,7 +13,12 @@ from freecad.cnc_control.freecad_adapter.cam import (
     exported_job,
     post_process_selected_job,
 )
-from freecad.cnc_control.freecad_adapter.commands import SendJobCommand, command_name
+from freecad.cnc_control.freecad_adapter.commands import (
+    register_all_commands,
+    command_name,
+    MACHINE_MENU,
+    JOB_MENU,
+)
 from freecad.cnc_control.freecad_adapter.host import FreeCADHost, attach_dock, translate
 from freecad.cnc_control.freecad_adapter.path_overlay import PathOverlay
 from freecad.cnc_control.freecad_adapter.qt import QtCore, QtWidgets
@@ -83,6 +88,7 @@ class CncControlWorkbench(_WorkbenchBase):
         self._fake_dock = None
         self._theme_watcher = None
         self._command_registered = False
+        self._registered_commands = {}
         if developer_mode is None:
             self._developer_mode = self._read_developer_mode(self._host)
         else:
@@ -112,12 +118,12 @@ class CncControlWorkbench(_WorkbenchBase):
         return self._fake_panel
 
     def _register_commands(self) -> None:
-        """Register the namespaced Job command once when FreeCAD is available."""
+        """Register the CNC command set once when FreeCAD is available."""
         if self._command_registered or _FreeCADGui is None:
             return
         if not hasattr(_FreeCADGui, "addCommand"):
             return
-        _FreeCADGui.addCommand(command_name(), SendJobCommand(lambda: self))
+        self._registered_commands = register_all_commands(self)
         self._command_registered = True
 
     def _floating_container(self):
@@ -209,8 +215,10 @@ class CncControlWorkbench(_WorkbenchBase):
 
         self._register_commands()
         if hasattr(self, "appendToolbar"):  # pragma: no cover - FreeCAD only
-            self.appendToolbar("CNC", [command_name()])
-            self.appendMenu("CNC", [command_name()])
+            self.appendToolbar("CNC Machine", MACHINE_MENU[:5])
+            self.appendToolbar("CNC Job", MACHINE_MENU[5:] + JOB_MENU)
+            self.appendMenu("CNC", ["CNC Machine"] + MACHINE_MENU)
+            self.appendMenu("CNC", ["CNC Job"] + JOB_MENU)
 
     def Activated(self) -> None:
         """Show the panel when the workbench becomes active."""

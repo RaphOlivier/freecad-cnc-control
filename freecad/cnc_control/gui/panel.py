@@ -561,6 +561,32 @@ class CncControlPanel(QtWidgets.QWidget):
     def disconnect(self) -> None:
         self._bridge.submit({"cmd": "disconnect"})
 
+    def home(self) -> None:
+        self._bridge.submit({"cmd": "send", "params": {"line": "$H"}})
+
+    def unlock(self) -> None:
+        self._bridge.submit({"cmd": "send", "params": {"line": "$X"}})
+
+    def soft_reset(self) -> None:
+        self._bridge.realtime("reset")
+
+    def preflight(self) -> None:
+        if not self._job_lines:
+            self._log(_text("No program loaded"))
+            return
+        self._bridge.submit(
+            {"cmd": "preflight", "params": self._job_params(lines=self._job_lines)}
+        )
+
+    def hold(self) -> None:
+        self._bridge.realtime("hold")
+
+    def resume(self) -> None:
+        self._bridge.realtime("resume")
+
+    def stop(self) -> None:
+        self._bridge.realtime("reset")
+
     def load_cam_job(self) -> PostResult | None:
         """Load the selected Job's exported G-code without starting it.
 
