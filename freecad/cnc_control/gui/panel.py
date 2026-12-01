@@ -259,6 +259,11 @@ class CncControlPanel(QtWidgets.QWidget):
         self.read_settings_button = QtWidgets.QPushButton(_text("Read settings"), self)
         self.read_settings_button.setObjectName("read_settings_button")
         settings_layout.addWidget(self.read_settings_button)
+        self.settings_table = QtWidgets.QTableWidget(self)
+        self.settings_table.setObjectName("settings_table")
+        self.settings_table.setColumnCount(2)
+        self.settings_table.setHorizontalHeaderLabels([_text("Code"), _text("Value")])
+        settings_layout.addWidget(self.settings_table)
         connection_layout.addWidget(settings_box)
 
         realtime = QtWidgets.QGroupBox(_text("Program control"), self)
@@ -902,8 +907,10 @@ class CncControlPanel(QtWidgets.QWidget):
         elif kind == "settings":
             values = event.get("values", {})
             self._log(_text("GRBL settings: {n} entries").format(n=len(values)))
-            for code, value in sorted(values.items()):
-                self._log(f"  ${code}={value}")
+            self.settings_table.setRowCount(len(values))
+            for row, (code, value) in enumerate(sorted(values.items())):
+                self.settings_table.setItem(row, 0, QtWidgets.QTableWidgetItem(str(code)))
+                self.settings_table.setItem(row, 1, QtWidgets.QTableWidgetItem(str(value)))
         elif kind == "setting_written":
             self._log(
                 _text("Wrote ${code}={value}").format(
