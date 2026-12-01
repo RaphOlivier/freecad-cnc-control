@@ -34,8 +34,10 @@ def test_no_jog_line_reaches_grbl_after_release():
                     text, line = line.decode().strip(), b""
                     if text.startswith("$J="):
                         timeline.append((time.monotonic() - started, "jog"))
-                        time.sleep(SLOW_OK_SECONDS)
-                    if text:
+                        # The step takes a while, but the controller keeps reading
+                        # its serial port: a late ok must not delay seeing 0x85.
+                        threading.Timer(SLOW_OK_SECONDS, grbl.write, [b"ok\n"]).start()
+                    elif text:
                         grbl.write(b"ok\n")
                 else:
                     line += char
