@@ -16,6 +16,7 @@ from freecad.cnc_control.freecad_adapter.host import translate
 from freecad.cnc_control.freecad_adapter.qt import QtCore, QtGui, QtWidgets
 from freecad.cnc_control.gui.dialogs import JobDialogs
 from freecad.cnc_control.gui.icons import set_button_icon
+from freecad.cnc_control.gui.state_model import MachineState, is_allowed
 
 _CONTEXT = "CncControl"
 _IDLE_STATUS_INTERVAL_MS = 500
@@ -84,6 +85,8 @@ class CncControlPanel(QtWidgets.QWidget):
         self._last_result: PostResult | None = None
         self._estimate: JobEstimate | None = None
         self._streaming = False
+        self._connected = False
+        self._machine_state_text = ""
         self._live_clock = JobClock()
         self._total_time = 0.0
         self._elapsed_time = 0.0
@@ -407,11 +410,13 @@ class CncControlPanel(QtWidgets.QWidget):
         self.log_filter.addItem(_text("All"), "all")
         self.log_filter.addItem(_text("Errors"), "errors")
         self.log_filter.addItem(_text("Sent/Received"), "traffic")
+        self.log_filter.currentIndexChanged.connect(self._apply_log_filter)
         log_actions.addWidget(self.log_filter)
         log_actions.addWidget(self.copy_all_log_button)
         log_actions.addWidget(self.export_diagnostics_button)
         log_actions.addStretch(1)
         log_layout.addLayout(log_actions)
+        self._log_entries: list[tuple[str, str]] = []  # (kind, text)
         self.log_list = _LogList(self)
         self.log_list.setObjectName("log_list")
         self.log_list.setMinimumHeight(200)
@@ -737,11 +742,68 @@ class CncControlPanel(QtWidgets.QWidget):
         if self.fake_grbl_button is not None:
             self.fake_grbl_button.setVisible(bool(enabled))
 
+    def _current_machine_state(self) -> MachineState:
+        if not self._connected:
+            return MachineState.DISCONNECTED
+        s = (self._machine_state_text or "").lower()
+        if s.startswith("alarm"):
+            return MachineState.ALARM
+        if s.startswith(("hold", "door")):
+            return MachineState.HOLD
+        if s.startswith("run"):
+            return MachineState.RUN
+        if s.startswith("jog"):
+            return MachineState.JOG
+        if s.startswith("check"):
+            return MachineState.CHECK
+        if s.startswith("home"):
+            # Homing is motion but not a streaming job; treat like run for safety.
+            return MachineState.RUN
+        return MachineState.IDLE
+
+    def _apply_state_model(self) -> None:
+        """Enable/disable controls based on state_model.ALLOWED."""
+        state = self._current_machine_state()
+        # Connection
+        self.connect_button.setEnabled(is_allowed(state, "connect") or not self._connected)
+        self.connect_button.setEnabled(not self._connected)
+        self.disconnect_button.setEnabled(self._connected)
+        # Job actions: only when allowed and a program is loaded.
+        has_job = bool(self._job_lines)
+        can_start = is_allowed(state, "start_job") and has_job and not self._streaming
+        self.start_job_button.setEnabled(can_start)
+        self.rerun_button.setEnabled(can_start)
+        self.load_job_button.setEnabled(is_allowed(state, "load_job"))
+        self.load_file_button.setEnabled(is_allowed(state, "load_file"))
+        # Jog
+        jog_allowed = is_allowed(state, "jog")
+        for btn in self.jog_buttons.values():
+            btn.setEnabled(jog_allowed)
+        self.jog_cancel_button.setEnabled(jog_allowed or is_allowed(state, "stop"))
+        # Realtime
+        self.hold_button.setEnabled(is_allowed(state, "hold"))
+        self.resume_button.setEnabled(is_allowed(state, "resume"))
+        self.reset_button.setEnabled(is_allowed(state, "stop"))
+        self.header_hold_button.setEnabled(is_allowed(state, "hold"))
+        self.header_resume_button.setEnabled(is_allowed(state, "resume"))
+        self.header_stop_button.setEnabled(is_allowed(state, "stop"))
+        # Overrides
+        for btn in self.override_buttons.values():
+            btn.setEnabled(is_allowed(state, "overrides"))
+        # Settings write
+        if hasattr(self, "write_settings_button") and self.write_settings_button is not None:
+            self.write_settings_button.setEnabled(is_allowed(state, "settings_write"))
+
     def _set_job_actions_enabled(self, enabled: bool) -> None:
         """Keep Start and Re-run available only for an idle loaded program."""
-        ready = enabled and bool(self._job_lines)
-        self.start_job_button.setEnabled(ready)
-        self.rerun_button.setEnabled(ready)
+        # `enabled` is a legacy hint from streaming state transitions; the
+        # state model is the source of truth, but we respect the hint for
+        # streaming lockout.
+        if not enabled:
+            self.start_job_button.setEnabled(False)
+            self.rerun_button.setEnabled(False)
+            # Still refresh other controls.
+        self._apply_state_model()
 
     def start_job(self) -> None:
         """Run the safety gates for the program that is already loaded."""
@@ -911,12 +973,16 @@ class CncControlPanel(QtWidgets.QWidget):
                 self._line_started_at = None
                 self._set_job_actions_enabled(True)
         elif kind == "connected":
+            self._connected = True
             self.version_value.setText(str(event.get("version", "")))
             self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
             self._status_timer.start()
             self._log(_text("Connected"))
+            self._apply_state_model()
         elif kind == "disconnected":
+            self._connected = False
             self._streaming = False
+            self._machine_state_text = ""
             self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
             self._status_timer.stop()
             self._heartbeat_timer.stop()
@@ -931,12 +997,13 @@ class CncControlPanel(QtWidgets.QWidget):
             self._set_current_line(None)
             self._set_active_parameters(self._live_clock.state.label())
             self._highlight_line(None)
-            self._set_job_actions_enabled(True)
+            self._apply_state_model()
             if self._overlay is not None:
                 self._overlay.clear_tool_position()
             self._log(_text("Disconnected"))
         elif kind == "status":
             state = str(event.get("state", ""))
+            self._machine_state_text = state
             self.machine_state_value.setText(state)
             self.header_state.setText(state or "-")
             mpos = event.get("mpos")
@@ -971,6 +1038,7 @@ class CncControlPanel(QtWidgets.QWidget):
                     self.header.show_alert(state)
             elif state_lower in {"idle", "run", "jog", "hold", "door", "home", "sleep"}:
                 self.header.clear_alert()
+            self._apply_state_model()
             overrides = event.get("overrides")
             if overrides is not None and len(overrides) == 3:
                 self.overrides_value.setText(
@@ -1231,8 +1299,31 @@ class CncControlPanel(QtWidgets.QWidget):
             _text("Current line: {code}").format(code=text)
         )
 
-    def _log(self, text: str) -> None:
-        self.log_list.addItem(text)
+    def _log(self, text: str, kind: str = "info") -> None:
+        self._log_entries.append((kind, text))
+        if self._log_entry_visible(kind):
+            self.log_list.addItem(text)
+            self.log_list.scrollToBottom()
+
+    def _log_entry_visible(self, kind: str) -> bool:
+        filt = "all"
+        if hasattr(self, "log_filter") and self.log_filter is not None:
+            filt = self.log_filter.currentData() or "all"
+        if filt == "all":
+            return True
+        if filt == "errors":
+            return kind == "error"
+        if filt == "traffic":
+            return kind in {"sent", "recv"}
+        return True
+
+    def _apply_log_filter(self) -> None:
+        if not hasattr(self, "log_list") or self.log_list is None:
+            return
+        self.log_list.clear()
+        for kind, message in self._log_entries:
+            if self._log_entry_visible(kind):
+                self.log_list.addItem(message)
         self.log_list.scrollToBottom()
 
     def _log_lines(self, selected_only: bool = False) -> str:

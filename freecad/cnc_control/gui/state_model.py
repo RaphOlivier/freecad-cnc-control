@@ -23,7 +23,14 @@ class MachineState(str, Enum):
 # Commands that may be issued in each state. Values are sets of command names.
 ALLOWED: dict[MachineState, frozenset[str]] = {
     MachineState.DISCONNECTED: frozenset(
-        {"connect", "load_job", "load_file", "console_send"}
+        {
+            "connect",
+            "load_job",
+            "load_file",
+            "preflight",
+            "start_job",
+            "console_send",
+        }
     ),
     MachineState.IDLE: frozenset(
         {
