@@ -88,6 +88,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self._connected = False
         self._machine_state_text = ""
         self._preflight_only = False
+        self._preflight_ok = False
         self._live_clock = JobClock()
         self._total_time = 0.0
         self._elapsed_time = 0.0
@@ -381,6 +382,10 @@ class CncControlPanel(QtWidgets.QWidget):
         self.job_summary = QtWidgets.QLabel(_text("No job loaded"), job)
         self.job_summary.setObjectName("job_summary")
         job_layout.addWidget(self.job_summary)
+        self.job_checklist = QtWidgets.QLabel("", job)
+        self.job_checklist.setObjectName("job_checklist")
+        self.job_checklist.setWordWrap(True)
+        job_layout.addWidget(self.job_checklist)
         self.current_line_value = QtWidgets.QLabel(_text("Current line: -"), job)
         self.current_line_value.setObjectName("current_line_value")
         job_layout.addWidget(self.current_line_value)
@@ -730,6 +735,7 @@ class CncControlPanel(QtWidgets.QWidget):
 
     def _store_program(self, result: PostResult) -> PostResult:
         """Show a program and arm Start without moving the machine."""
+        self._preflight_ok = False
         self._last_result = result
         self._job_lines = list(result.lines)
         self._estimate = estimate_program(self._job_lines)
@@ -789,9 +795,21 @@ class CncControlPanel(QtWidgets.QWidget):
             return MachineState.RUN
         return MachineState.IDLE
 
+    def _update_job_checklist(self) -> None:
+        if not hasattr(self, "job_checklist") or self.job_checklist is None:
+            return
+        has_job = bool(self._job_lines)
+        items = [
+            ("[x]" if has_job else "[ ]") + " " + _text("Program loaded"),
+            ("[x]" if self._preflight_ok else "[ ]") + " " + _text("Preflight accepted"),
+            ("[ ] " + _text("Start confirmed (on Start job)")),
+        ]
+        self.job_checklist.setText("\n".join(items))
+
     def _apply_state_model(self) -> None:
         """Enable/disable controls based on state_model.ALLOWED."""
         state = self._current_machine_state()
+        self._update_job_checklist()
         # Connection
         self.connect_button.setEnabled(is_allowed(state, "connect") or not self._connected)
         self.connect_button.setEnabled(not self._connected)
@@ -1157,6 +1175,8 @@ class CncControlPanel(QtWidgets.QWidget):
             )
             for reason in event.get("reasons", []):
                 self._log(f"{_text('reason')}: {reason}")
+            self._preflight_ok = bool(event.get("accepted"))
+            self._apply_state_model()
             if self._preflight_only or not event.get("accepted") or self._job_lines is None:
                 self._preflight_only = False
                 self._set_job_actions_enabled(True)
