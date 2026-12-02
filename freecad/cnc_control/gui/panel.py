@@ -312,14 +312,25 @@ class CncControlPanel(QtWidgets.QWidget):
         jog_form.addRow(step_buttons)
         jog_form.addRow(_text("Feed (mm/min)"), self.feed_spin)
         grid = QtWidgets.QGridLayout()
+        grid.setSpacing(4)
         self.jog_buttons: dict[tuple[str, int], QtWidgets.QPushButton] = {}
-        for row, axis in enumerate("XYZ"):
-            for column, sign in enumerate((-1, 1)):
-                label = f"{axis}-" if sign < 0 else f"{axis}+"
+        # Directional pad (audit 2, 3.3): cross for XY, Z on the right.
+        pad = [
+            (None, ("Y", 1), ("Z", 1)),
+            (("X", -1), None, ("X", 1)),
+            (None, ("Y", -1), ("Z", -1)),
+        ]
+        for r, row in enumerate(pad):
+            for c, item in enumerate(row):
+                if item is None:
+                    continue
+                axis, sign = item
+                label = f"{axis}{'+' if sign > 0 else '-'}"
                 button = QtWidgets.QPushButton(label, jog)
                 button.setObjectName(f"jog_{axis}_{'minus' if sign < 0 else 'plus'}")
+                button.setMinimumSize(44, 44)
                 self.jog_buttons[(axis, sign)] = button
-                grid.addWidget(button, row, column)
+                grid.addWidget(button, r, c)
         jog_form.addRow(grid)
         jog_layout.addWidget(jog)
 
