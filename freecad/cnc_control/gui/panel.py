@@ -488,6 +488,7 @@ class CncControlPanel(QtWidgets.QWidget):
                 "load_file",
                 "Load an exported G-code file without starting it",
             ),
+            self.preflight_button: ("preflight", "Run preflight checks only"),
             self.start_job_button: ("resume", "Confirm and start the loaded program"),
             self.rerun_button: ("rerun", "Re-run the loaded program with a new check"),
         }

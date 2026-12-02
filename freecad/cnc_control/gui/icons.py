@@ -28,6 +28,7 @@ ICON_NAMES = frozenset(
         "rerun",
         "home",
         "unlock",
+        "preflight",
         "feed",
         "rapid",
         "spindle",
