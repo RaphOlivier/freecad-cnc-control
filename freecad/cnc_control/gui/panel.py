@@ -87,6 +87,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self._streaming = False
         self._connected = False
         self._machine_state_text = ""
+        self._preflight_only = False
         self._live_clock = JobClock()
         self._total_time = 0.0
         self._elapsed_time = 0.0
@@ -348,11 +349,15 @@ class CncControlPanel(QtWidgets.QWidget):
         self.load_job_button = self.send_job_button
         self.load_file_button = QtWidgets.QPushButton(_text("Load .nc file…"), job)
         self.load_file_button.setObjectName("load_file_button")
+        self.preflight_button = QtWidgets.QPushButton(_text("Preflight check"), job)
+        self.preflight_button.setObjectName("preflight_button")
+        self.preflight_button.setEnabled(False)
         self.start_job_button = QtWidgets.QPushButton(_text("Start job"), job)
         self.start_job_button.setObjectName("start_job_button")
         self.start_job_button.setEnabled(False)
         job_actions.addWidget(self.load_job_button)
         job_actions.addWidget(self.load_file_button)
+        job_actions.addWidget(self.preflight_button)
         job_actions.addWidget(self.start_job_button)
         job_layout.addLayout(job_actions)
         self.clean_gcode_checkbox = QtWidgets.QCheckBox(
@@ -516,6 +521,7 @@ class CncControlPanel(QtWidgets.QWidget):
             self.write_settings_button.clicked.connect(self.write_selected_setting)
         self.send_job_button.clicked.connect(self.load_cam_job)
         self.load_file_button.clicked.connect(self.load_gcode_file)
+        self.preflight_button.clicked.connect(self.preflight)
         self.start_job_button.clicked.connect(self.start_job)
         self.rerun_button.clicked.connect(self.rerun_program)
         self.copy_selected_log_button.clicked.connect(self.copy_selected_log)
@@ -620,6 +626,7 @@ class CncControlPanel(QtWidgets.QWidget):
         if not self._job_lines:
             self._log(_text("No program loaded"))
             return
+        self._preflight_only = True
         self._bridge.submit(
             {"cmd": "preflight", "params": self._job_params(lines=self._job_lines)}
         )
@@ -794,6 +801,7 @@ class CncControlPanel(QtWidgets.QWidget):
         can_start = is_allowed(state, "start_job") and has_job and not self._streaming
         self.start_job_button.setEnabled(can_start)
         self.rerun_button.setEnabled(can_start)
+        self.preflight_button.setEnabled(is_allowed(state, "preflight") and has_job)
         self.load_job_button.setEnabled(is_allowed(state, "load_job"))
         self.load_file_button.setEnabled(is_allowed(state, "load_file"))
         # Jog
@@ -825,6 +833,8 @@ class CncControlPanel(QtWidgets.QWidget):
         if not enabled:
             self.start_job_button.setEnabled(False)
             self.rerun_button.setEnabled(False)
+            if hasattr(self, "preflight_button"):
+                self.preflight_button.setEnabled(False)
             # Still refresh other controls.
         self._apply_state_model()
 
@@ -840,6 +850,7 @@ class CncControlPanel(QtWidgets.QWidget):
             return
         self.start_job_button.setEnabled(False)
         self.rerun_button.setEnabled(False)
+        self._preflight_only = False
         self._bridge.submit(
             {
                 "cmd": "preflight",
@@ -1146,7 +1157,8 @@ class CncControlPanel(QtWidgets.QWidget):
             )
             for reason in event.get("reasons", []):
                 self._log(f"{_text('reason')}: {reason}")
-            if not event.get("accepted") or self._job_lines is None:
+            if self._preflight_only or not event.get("accepted") or self._job_lines is None:
+                self._preflight_only = False
                 self._set_job_actions_enabled(True)
                 return
             check_mode = self._dialogs.choose_check_mode(self)
