@@ -4,7 +4,6 @@ import time
 from pathlib import Path
 
 from freecad.cnc_control.core.cam_post import PostResult
-from freecad.cnc_control.core.grbl_messages import describe_alarm, describe_error
 from freecad.cnc_control.core.job_time import (
     JobClock,
     JobEstimate,
@@ -15,7 +14,6 @@ from freecad.cnc_control.core.transport import list_serial_ports
 from freecad.cnc_control.freecad_adapter.host import translate
 from freecad.cnc_control.freecad_adapter.qt import QtCore, QtGui, QtWidgets
 from freecad.cnc_control.gui.dialogs import JobDialogs
-from freecad.cnc_control.gui.icons import set_button_icon
 from freecad.cnc_control.gui.state_model import MachineState, is_allowed
 
 _CONTEXT = "CncControl"
@@ -44,25 +42,12 @@ def _override_label(command: str) -> str:
     return f"{'+' if 'increase' in action else '-'}{step}%"
 
 
+from freecad.cnc_control.gui.log_list import LogList as _LogList
+
+
 def _text(source: str) -> str:
     """Translate a user-facing string."""
     return translate(_CONTEXT, source)
-
-
-class _LogList(QtWidgets.QListWidget):
-    """Selectable log lines with Ctrl+C support."""
-
-    copy_requested = QtCore.Signal()
-    copy_all_requested = QtCore.Signal()
-
-    def keyPressEvent(self, event) -> None:
-        if (
-            event.key() == QtCore.Qt.Key_C
-            and event.modifiers() & QtCore.Qt.ControlModifier
-        ):
-            self.copy_requested.emit()
-            return
-        super().keyPressEvent(event)
 
 
 class CncControlPanel(QtWidgets.QWidget):
@@ -466,50 +451,9 @@ class CncControlPanel(QtWidgets.QWidget):
         self._on_transport_changed()
 
     def _apply_icons(self) -> None:
-        """Give every action button a small, consistent pictogram."""
-        main_icons = {
-            self.detect_ports_button: ("detect_ports", "Detect serial ports"),
-            self.connect_button: ("connect", "Open the selected transport"),
-            self.disconnect_button: ("disconnect", "Close the link"),
-            self.home_button: ("home", "Run the GRBL homing cycle ($H)"),
-            self.unlock_button: ("unlock", "Clear alarm lock ($X)"),
-            self.hold_button: ("hold", "Feed hold: pause the current program"),
-            self.resume_button: ("resume", "Resume after a hold"),
-            self.reset_button: (
-                "reset",
-                "Stop the program and clear the GRBL buffers (no movement)",
-            ),
-            self.jog_cancel_button: ("jog_cancel", "Cancel the active jog"),
-            self.send_job_button: (
-                "send_job",
-                "Load the exported CAM Job without starting it",
-            ),
-            self.load_file_button: (
-                "load_file",
-                "Load an exported G-code file without starting it",
-            ),
-            self.preflight_button: ("preflight", "Run preflight checks only"),
-            self.start_job_button: ("resume", "Confirm and start the loaded program"),
-            self.rerun_button: ("rerun", "Re-run the loaded program with a new check"),
-        }
-        if self.fake_grbl_button is not None:
-            set_button_icon(self.fake_grbl_button, "fake_grbl")
-            self.fake_grbl_button.setToolTip(_text("Connect to the local fake GRBL"))
-        for button, (name, tip) in main_icons.items():
-            set_button_icon(button, name)
-            button.setToolTip(_text(tip))
-        for (axis, sign), button in self.jog_buttons.items():
-            direction = "minus" if sign < 0 else "plus"
-            set_button_icon(button, f"jog_{axis.lower()}_{direction}", size=14)
-            button.setToolTip(
-                _text("Jog {axis} {sign}").format(
-                    axis=axis, sign="-" if sign < 0 else "+"
-                )
-            )
-        for command, button in self.override_buttons.items():
-            group = command.split("_", 1)[0]
-            set_button_icon(button, group, size=12)
-            button.setToolTip(_text(command.replace("_", " ")))
+        from freecad.cnc_control.gui.panel_icons import apply_icons
+
+        apply_icons(self)
 
     def _connect_signals(self) -> None:
         self.transport_combo.currentIndexChanged.connect(self._on_transport_changed)
@@ -1014,255 +958,9 @@ class CncControlPanel(QtWidgets.QWidget):
 
     def on_event(self, event: dict) -> None:
         """Update widgets from worker events (always on the GUI thread)."""
-        kind = event.get("event")
-        if kind == "connection_state":
-            self.state_value.setText(str(event.get("value", "")))
-            self.header_link.setText(str(event.get("value", "")))
-            if event.get("value") == "disconnected":
-                self._streaming = False
-                self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
-                self._status_timer.stop()
-                self._time_timer.stop()
-                self._line_started_at = None
-                self._set_job_actions_enabled(True)
-        elif kind == "connected":
-            self._connected = True
-            self.version_value.setText(str(event.get("version", "")))
-            self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
-            self._status_timer.start()
-            self._log(_text("Connected"))
-            self._apply_state_model()
-        elif kind == "disconnected":
-            self._connected = False
-            self._streaming = False
-            self._machine_state_text = ""
-            self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
-            self._status_timer.stop()
-            self._heartbeat_timer.stop()
-            self._time_timer.stop()
-            self._line_started_at = None
-            self._jog_pending = False
-            self._check_mode_warned = False
-            self._live_clock = JobClock()
-            self.machine_state_value.setText("-")
-            self.mpos_value.setText("-")
-            self.overrides_value.setText("-")
-            self._set_current_line(None)
-            self._set_active_parameters(self._live_clock.state.label())
-            self._highlight_line(None)
-            self._apply_state_model()
-            if self._overlay is not None:
-                self._overlay.clear_tool_position()
-            self._log(_text("Disconnected"))
-        elif kind == "status":
-            state = str(event.get("state", ""))
-            self._machine_state_text = state
-            self.machine_state_value.setText(state)
-            self.header_state.setText(state or "-")
-            mpos = event.get("mpos")
-            if mpos is not None:
-                self.header_position.setText(
-                    "X {:.3f}  Y {:.3f}  Z {:.3f}".format(*mpos)
-                )
-                self.mpos_value.setText(", ".join(f"{value:.3f}" for value in mpos))
-            wpos = event.get("wpos")
-            if wpos is not None and self._overlay is not None:
-                self._overlay.set_tool_position(wpos)
-            state_lower = state.lower()
-            if state_lower.startswith("check") and not self._check_mode_warned:
-                self._check_mode_warned = True
-                self._log(
-                    _text(
-                        "Controller is in check mode ($C): movements are ignored. "
-                        "Use Reset or $X to exit."
-                    )
-                )
-            if state_lower.startswith("alarm"):
-                alarm_code = None
-                if ":" in state:
-                    try:
-                        alarm_code = int(state.split(":", 1)[1])
-                    except Exception:  # noqa: BLE001
-                        alarm_code = None
-                if alarm_code is not None:
-                    desc, action = describe_alarm(alarm_code)
-                    self.header.show_alert(f"Alarm {alarm_code}: {desc} — {action}")
-                else:
-                    self.header.show_alert(state)
-            elif state_lower in {"idle", "run", "jog", "hold", "door", "home", "sleep"}:
-                self.header.clear_alert()
-            self._apply_state_model()
-            overrides = event.get("overrides")
-            if overrides is not None and len(overrides) == 3:
-                self.overrides_value.setText(
-                    _text("Feed {feed:.0f}%, Rapid {rapid:.0f}%, "
-                          "Spindle {spindle:.0f}%").format(
-                        feed=overrides[0], rapid=overrides[1], spindle=overrides[2]
-                    )
-                )
-            else:
-                self.overrides_value.setText("-")
-        elif kind == "reset":
-            self._streaming = False
-            self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
-            self._time_timer.stop()
-            self._line_started_at = None
-            self._live_clock = JobClock()
-            self._set_time(max(self._elapsed_time, self._acked_seconds))
-            self._set_current_line(None)
-            self._highlight_line(None)
-            self._set_job_actions_enabled(True)
-            if self._overlay is not None:
-                self._overlay.clear_tool_position()
-            self._log(_text("Soft reset: job stopped and GRBL buffers cleared"))
-        elif kind == "error":
-            code = event.get("code")
-            detail = (
-                event.get("message")
-                or event.get("reasons")
-                or event.get("command")
-                or ""
-            )
-            self._log(f"{code}: {detail}", kind="error")
-            # Build a human-readable alert with action hint.
-            alert = f"{code}: {detail}"
-            if isinstance(code, str) and code.startswith("grbl_error:"):
-                try:
-                    num = int(code.split(":", 1)[1])
-                    desc, action = describe_error(num)
-                    alert = f"Error {num}: {desc} — {action}"
-                except Exception:  # noqa: BLE001, S110
-                    pass
-            self.header.show_alert(alert)
-            if code in {"response_timeout", "preflight_unavailable"}:
-                self._jog_pending = False
-        elif kind == "jog":
-            self._jog_pending = False
-            self._log(
-                _text("Jog {axis} {distance} at {feed}").format(
-                    axis=event.get("axis", ""),
-                    distance=event.get("distance", ""),
-                    feed=event.get("feed", ""),
-                )
-            )
-        elif kind == "settings":
-            values = event.get("values", {})
-            self._log(_text("GRBL settings: {n} entries").format(n=len(values)))
-            self.settings_table.setRowCount(len(values))
-            for row, (code, value) in enumerate(sorted(values.items())):
-                self.settings_table.setItem(row, 0, QtWidgets.QTableWidgetItem(str(code)))
-                self.settings_table.setItem(row, 1, QtWidgets.QTableWidgetItem(str(value)))
-        elif kind == "setting_written":
-            self._log(
-                _text("Wrote ${code}={value}").format(
-                    code=event.get("code"), value=event.get("value")
-                )
-            )
-            # Refresh the settings table.
-            self.read_settings()
-        elif kind == "realtime":
-            if event.get("command") != "status_query":
-                self._log(
-                    _text("Real-time: {command}").format(
-                        command=event.get("command", "")
-                    )
-                )
-        elif kind == "preflight":
-            self._log(
-                _text("Preflight: accepted {accepted}, operations {operations}").format(
-                    accepted=event.get("accepted", False),
-                    operations=", ".join(event.get("operations", [])),
-                )
-            )
-            for reason in event.get("reasons", []):
-                self._log(f"{_text('reason')}: {reason}")
-            self._preflight_ok = bool(event.get("accepted"))
-            self._apply_state_model()
-            if self._preflight_only or not event.get("accepted") or self._job_lines is None:
-                self._preflight_only = False
-                self._set_job_actions_enabled(True)
-                return
-            check_mode = self._dialogs.choose_check_mode(self)
-            if check_mode is None:
-                self._log(_text("CAM job cancelled"))
-                self._set_job_actions_enabled(True)
-                return
-            self._bridge.submit(
-                {
-                    "cmd": "stream",
-                    "params": self._job_params(
-                        lines=self._job_lines,
-                        confirmed=True,
-                        check_mode=check_mode,
-                    ),
-                }
-            )
-        elif kind == "stream_line":
-            self._streaming = True
-            self._set_job_actions_enabled(False)
-            if self._status_timer.interval() != _STREAM_STATUS_INTERVAL_MS:
-                self._status_timer.setInterval(_STREAM_STATUS_INTERVAL_MS)
-            if not self._heartbeat_timer.isActive():
-                self._heartbeat_timer.start()
-            self._on_line_sent(event)
-        elif kind == "stream_progress":
-            self._streaming = True
-            self._set_job_actions_enabled(False)
-            if self._status_timer.interval() != _STREAM_STATUS_INTERVAL_MS:
-                self._status_timer.setInterval(_STREAM_STATUS_INTERVAL_MS)
-            acked = int(event.get("acked", 0))
-            total = int(event.get("total", 0))
-            self._set_progress_label(acked, total)
-            if self._estimate is not None:
-                count = min(acked, len(self._estimate.lines))
-                last = self._estimate.lines[count - 1] if count else None
-                self._acked_seconds = (
-                    last.elapsed_before + last.seconds if last is not None else 0.0
-                )
-                self._set_time(max(self._elapsed_time, self._acked_seconds))
-            if self._overlay is not None and not event.get("check_mode", False):
-                self._overlay.set_progress(int(event.get("line", 0)))
-        elif kind == "stream_done":
-            self._streaming = False
-            self._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
-            self._heartbeat_timer.stop()
-            self._time_timer.stop()
-            self._line_started_at = None
-            self._set_job_actions_enabled(True)
-            self._set_current_line(None)
-            self._highlight_line(None)
-            self._set_time(
-                self._total_time
-                if event.get("completed")
-                else max(self._elapsed_time, self._acked_seconds)
-            )
-            self._log(
-                _text("Stream: sent {sent}, acked {acked}, completed {completed}").format(
-                    sent=event.get("sent", 0),
-                    acked=event.get("acked", 0),
-                    completed=event.get("completed", False),
-                )
-            )
-            for error in event.get("errors") or []:
-                self._log(
-                    _text("GRBL error {code}: {description}").format(
-                        code=error.get("code", "?"),
-                        description=error.get("description", ""),
-                    )
-                )
-            for alarm in event.get("alarms") or []:
-                self._log(
-                    _text("GRBL alarm {code}: {description}").format(
-                        code=alarm.get("code", "?"),
-                        description=alarm.get("description", ""),
-                    )
-                )
-            if event.get("refused_line"):
-                self._log(
-                    _text("Line {line} is too long for GRBL and was not sent").format(
-                        line=event["refused_line"]
-                    )
-                )
+        from freecad.cnc_control.gui.panel_events import handle_event
+
+        handle_event(self, event)
 
     def _on_line_sent(self, event: dict) -> None:
         """Highlight a sent line and start its simulated-time interpolation."""

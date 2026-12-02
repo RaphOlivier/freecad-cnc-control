@@ -1,0 +1,281 @@
+"""Event handling for the CNC control panel."""
+
+from __future__ import annotations
+
+from freecad.cnc_control.core.grbl_messages import describe_alarm, describe_error
+from freecad.cnc_control.freecad_adapter.host import translate
+
+_CONTEXT = "CncControl"
+_IDLE_STATUS_INTERVAL_MS = 500
+_STREAM_STATUS_INTERVAL_MS = 25
+
+
+def _text(source: str) -> str:
+    return translate(_CONTEXT, source)
+
+
+def handle_event(panel, event: dict) -> None:
+    """Update panel widgets from a worker event (GUI thread only)."""
+    kind = event.get("event")
+    if kind == "connection_state":
+        panel.state_value.setText(str(event.get("value", "")))
+        panel.header_link.setText(str(event.get("value", "")))
+        if event.get("value") == "disconnected":
+            panel._streaming = False
+            panel._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
+            panel._status_timer.stop()
+            panel._time_timer.stop()
+            panel._line_started_at = None
+            panel._set_job_actions_enabled(True)
+    elif kind == "connected":
+        panel._connected = True
+        panel.version_value.setText(str(event.get("version", "")))
+        panel._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
+        panel._status_timer.start()
+        panel._log(_text("Connected"))
+        panel._apply_state_model()
+    elif kind == "disconnected":
+        panel._connected = False
+        panel._streaming = False
+        panel._machine_state_text = ""
+        panel._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
+        panel._status_timer.stop()
+        panel._heartbeat_timer.stop()
+        panel._time_timer.stop()
+        panel._line_started_at = None
+        panel._jog_pending = False
+        panel._check_mode_warned = False
+        from freecad.cnc_control.core.job_time import JobClock
+
+        panel._live_clock = JobClock()
+        panel.machine_state_value.setText("-")
+        panel.mpos_value.setText("-")
+        panel.overrides_value.setText("-")
+        panel._set_current_line(None)
+        panel._set_active_parameters(panel._live_clock.state.label())
+        panel._highlight_line(None)
+        panel._apply_state_model()
+        if panel._overlay is not None:
+            panel._overlay.clear_tool_position()
+        panel._log(_text("Disconnected"))
+    elif kind == "status":
+        state = str(event.get("state", ""))
+        panel._machine_state_text = state
+        panel.machine_state_value.setText(state)
+        panel.header_state.setText(state or "-")
+        mpos = event.get("mpos")
+        if mpos is not None:
+            panel.header_position.setText(
+                "X {:.3f}  Y {:.3f}  Z {:.3f}".format(*mpos)
+            )
+            panel.mpos_value.setText(", ".join(f"{value:.3f}" for value in mpos))
+        wpos = event.get("wpos")
+        if wpos is not None and panel._overlay is not None:
+            panel._overlay.set_tool_position(wpos)
+        state_lower = state.lower()
+        if state_lower.startswith("check") and not panel._check_mode_warned:
+            panel._check_mode_warned = True
+            panel._log(
+                _text(
+                    "Controller is in check mode ($C): movements are ignored. "
+                    "Use Reset or $X to exit."
+                )
+            )
+        if state_lower.startswith("alarm"):
+            alarm_code = None
+            if ":" in state:
+                try:
+                    alarm_code = int(state.split(":", 1)[1])
+                except Exception:  # noqa: BLE001
+                    alarm_code = None
+            if alarm_code is not None:
+                desc, action = describe_alarm(alarm_code)
+                panel.header.show_alert(f"Alarm {alarm_code}: {desc} — {action}")
+            else:
+                panel.header.show_alert(state)
+        elif state_lower in {"idle", "run", "jog", "hold", "door", "home", "sleep"}:
+            panel.header.clear_alert()
+        panel._apply_state_model()
+        overrides = event.get("overrides")
+        if overrides is not None and len(overrides) == 3:
+            panel.overrides_value.setText(
+                _text("Feed {feed:.0f}%, Rapid {rapid:.0f}%, "
+                      "Spindle {spindle:.0f}%").format(
+                    feed=overrides[0], rapid=overrides[1], spindle=overrides[2]
+                )
+            )
+        else:
+            panel.overrides_value.setText("-")
+    elif kind == "reset":
+        panel._streaming = False
+        panel._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
+        panel._time_timer.stop()
+        panel._line_started_at = None
+        from freecad.cnc_control.core.job_time import JobClock
+
+        panel._live_clock = JobClock()
+        panel._set_time(max(panel._elapsed_time, panel._acked_seconds))
+        panel._set_current_line(None)
+        panel._highlight_line(None)
+        panel._set_job_actions_enabled(True)
+        if panel._overlay is not None:
+            panel._overlay.clear_tool_position()
+        panel._log(_text("Soft reset: job stopped and GRBL buffers cleared"))
+    elif kind == "error":
+        code = event.get("code")
+        detail = (
+            event.get("message")
+            or event.get("reasons")
+            or event.get("command")
+            or ""
+        )
+        panel._log(f"{code}: {detail}", kind="error")
+        alert = f"{code}: {detail}"
+        if isinstance(code, str) and code.startswith("grbl_error:"):
+            try:
+                num = int(code.split(":", 1)[1])
+                desc, action = describe_error(num)
+                alert = f"Error {num}: {desc} — {action}"
+            except Exception:  # noqa: BLE001, S110
+                pass
+        panel.header.show_alert(alert)
+        if code in {"response_timeout", "preflight_unavailable"}:
+            panel._jog_pending = False
+    elif kind == "jog":
+        panel._jog_pending = False
+        panel._log(
+            _text("Jog {axis} {distance} at {feed}").format(
+                axis=event.get("axis", ""),
+                distance=event.get("distance", ""),
+                feed=event.get("feed", ""),
+            )
+        )
+    elif kind == "settings":
+        values = event.get("values", {})
+        panel._log(_text("GRBL settings: {n} entries").format(n=len(values)))
+        from freecad.cnc_control.freecad_adapter.qt import QtWidgets
+
+        panel.settings_table.setRowCount(len(values))
+        for row, (code, value) in enumerate(sorted(values.items())):
+            panel.settings_table.setItem(row, 0, QtWidgets.QTableWidgetItem(str(code)))
+            panel.settings_table.setItem(row, 1, QtWidgets.QTableWidgetItem(str(value)))
+    elif kind == "setting_written":
+        panel._log(
+            _text("Wrote ${code}={value}").format(
+                code=event.get("code"), value=event.get("value")
+            )
+        )
+        panel.read_settings()
+    elif kind == "realtime":
+        if event.get("command") != "status_query":
+            panel._log(
+                _text("Real-time: {command}").format(
+                    command=event.get("command", "")
+                )
+            )
+    elif kind == "preflight":
+        panel._log(
+            _text("Preflight: accepted {accepted}, operations {operations}").format(
+                accepted=event.get("accepted", False),
+                operations=", ".join(event.get("operations", [])),
+            )
+        )
+        for reason in event.get("reasons", []):
+            panel._log(f"{_text('reason')}: {reason}")
+        panel._preflight_ok = bool(event.get("accepted"))
+        panel._apply_state_model()
+        if panel._preflight_only or not event.get("accepted") or panel._job_lines is None:
+            panel._preflight_only = False
+            panel._set_job_actions_enabled(True)
+            return
+        check_mode = panel._dialogs.choose_check_mode(panel)
+        if check_mode is None:
+            panel._log(_text("CAM job cancelled"))
+            panel._set_job_actions_enabled(True)
+            return
+        panel._bridge.submit(
+            {
+                "cmd": "stream",
+                "params": panel._job_params(
+                    lines=panel._job_lines,
+                    confirmed=True,
+                    check_mode=check_mode,
+                ),
+            }
+        )
+    elif kind == "stream_line":
+        panel._streaming = True
+        panel._set_job_actions_enabled(False)
+        if panel._status_timer.interval() != _STREAM_STATUS_INTERVAL_MS:
+            panel._status_timer.setInterval(_STREAM_STATUS_INTERVAL_MS)
+        if not panel._heartbeat_timer.isActive():
+            panel._heartbeat_timer.start()
+        panel._on_line_sent(event)
+    elif kind == "stream_progress":
+        panel._streaming = True
+        panel._set_job_actions_enabled(False)
+        if panel._status_timer.interval() != _STREAM_STATUS_INTERVAL_MS:
+            panel._status_timer.setInterval(_STREAM_STATUS_INTERVAL_MS)
+        acked = int(event.get("acked", 0))
+        total = int(event.get("total", 0))
+        panel._set_progress_label(acked, total)
+        if panel._estimate is not None:
+            count = min(acked, len(panel._estimate.lines))
+            last = panel._estimate.lines[count - 1] if count else None
+            panel._acked_seconds = (
+                last.elapsed_before + last.seconds if last is not None else 0.0
+            )
+            panel._set_time(max(panel._elapsed_time, panel._acked_seconds))
+        if panel._overlay is not None and not event.get("check_mode", False):
+            panel._overlay.set_progress(int(event.get("line", 0)))
+    elif kind == "stream_done":
+        panel._streaming = False
+        panel._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
+        panel._heartbeat_timer.stop()
+        panel._time_timer.stop()
+        panel._line_started_at = None
+        panel._set_job_actions_enabled(True)
+        panel._set_current_line(None)
+        panel._highlight_line(None)
+        panel._set_time(
+            panel._total_time
+            if event.get("completed")
+            else max(panel._elapsed_time, panel._acked_seconds)
+        )
+        panel._log(
+            _text("Stream: sent {sent}, acked {acked}, completed {completed}").format(
+                sent=event.get("sent", 0),
+                acked=event.get("acked", 0),
+                completed=event.get("completed", False),
+            )
+        )
+        for error in event.get("errors") or []:
+            panel._log(
+                _text("GRBL error {code}: {description}").format(
+                    code=error.get("code", "?"),
+                    description=error.get("description", ""),
+                ),
+                kind="error",
+            )
+        for alarm in event.get("alarms") or []:
+            panel._log(
+                _text("GRBL alarm {code}: {description}").format(
+                    code=alarm.get("code", "?"),
+                    description=alarm.get("description", ""),
+                ),
+                kind="error",
+            )
+        refused_line = event.get("refused_line")
+        if refused_line is not None:
+            panel._log(
+                _text("Line {line} is too long for GRBL and was not sent").format(
+                    line=refused_line
+                ),
+                kind="error",
+            )
+    elif kind == "cancelled":
+        panel._streaming = False
+        panel._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
+        panel._heartbeat_timer.stop()
+        panel._log(_text("Stream cancelled: {reason}").format(reason=event.get("reason", "")))
+        panel._set_job_actions_enabled(True)
