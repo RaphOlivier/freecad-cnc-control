@@ -266,12 +266,18 @@ class CncControlPanel(QtWidgets.QWidget):
 
         realtime = QtWidgets.QGroupBox(_text("Program control"), self)
         realtime_layout = QtWidgets.QHBoxLayout(realtime)
+        self.home_button = QtWidgets.QPushButton(_text("Home ($H)"), realtime)
+        self.home_button.setObjectName("home_button")
+        self.unlock_button = QtWidgets.QPushButton(_text("Unlock ($X)"), realtime)
+        self.unlock_button.setObjectName("unlock_button")
         self.hold_button = QtWidgets.QPushButton(_text("Hold / pause"), realtime)
         self.resume_button = QtWidgets.QPushButton(_text("Resume"), realtime)
         self.reset_button = QtWidgets.QPushButton(_text("Stop program"), realtime)
         self.reset_button.setObjectName("stop_job_button")
         self.jog_cancel_button = QtWidgets.QPushButton(_text("Jog cancel"), realtime)
         for button in (
+            self.home_button,
+            self.unlock_button,
             self.hold_button,
             self.resume_button,
             self.reset_button,
@@ -455,6 +461,8 @@ class CncControlPanel(QtWidgets.QWidget):
             self.detect_ports_button: ("detect_ports", "Detect serial ports"),
             self.connect_button: ("connect", "Open the selected transport"),
             self.disconnect_button: ("disconnect", "Close the link"),
+            self.home_button: ("home", "Run the GRBL homing cycle ($H)"),
+            self.unlock_button: ("unlock", "Clear alarm lock ($X)"),
             self.hold_button: ("hold", "Feed hold: pause the current program"),
             self.resume_button: ("resume", "Resume after a hold"),
             self.reset_button: (
@@ -522,6 +530,8 @@ class CncControlPanel(QtWidgets.QWidget):
             button.clicked.connect(
                 lambda _checked=False, command=command: self._bridge.realtime(command)
             )
+        self.home_button.clicked.connect(self.home)
+        self.unlock_button.clicked.connect(self.unlock)
         self.hold_button.clicked.connect(lambda: self._bridge.realtime("hold"))
         self.resume_button.clicked.connect(lambda: self._bridge.realtime("resume"))
         self.reset_button.clicked.connect(lambda: self._bridge.realtime("reset"))
@@ -792,6 +802,8 @@ class CncControlPanel(QtWidgets.QWidget):
             btn.setEnabled(jog_allowed)
         self.jog_cancel_button.setEnabled(jog_allowed or is_allowed(state, "stop"))
         # Realtime
+        self.home_button.setEnabled(is_allowed(state, "home"))
+        self.unlock_button.setEnabled(is_allowed(state, "unlock"))
         self.hold_button.setEnabled(is_allowed(state, "hold"))
         self.resume_button.setEnabled(is_allowed(state, "resume"))
         self.reset_button.setEnabled(is_allowed(state, "stop"))

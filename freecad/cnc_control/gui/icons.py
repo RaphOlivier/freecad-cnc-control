@@ -26,6 +26,8 @@ ICON_NAMES = frozenset(
         "send_job",
         "load_file",
         "rerun",
+        "home",
+        "unlock",
         "feed",
         "rapid",
         "spindle",
