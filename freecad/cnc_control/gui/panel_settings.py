@@ -29,14 +29,10 @@ def on_developer_mode_toggled(panel, enabled: bool) -> None:
         panel.fake_grbl_button.setVisible(bool(enabled))
     if panel._developer_mode_callback is not None:
         panel._developer_mode_callback(bool(enabled))
-    # Persist the choice in FreeCAD preferences when available.
     try:
-        import FreeCAD as _FreeCAD  # type: ignore[import-not-found]
+        from freecad.cnc_control.gui.preferences import set_preference
 
-        params = _FreeCAD.ParamGet(
-            "User parameter:BaseApp/Preferences/Mod/CNCControl"
-        )
-        params.SetBool("DeveloperMode", bool(enabled))
+        set_preference("DeveloperMode", bool(enabled))
     except Exception:  # noqa: BLE001, S110
         pass
     if panel.fake_grbl_button is None:

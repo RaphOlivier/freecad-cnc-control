@@ -43,6 +43,8 @@ class CncControlPanel(QtWidgets.QWidget):
         self._port_lister = port_lister or list_serial_ports
         self._developer_mode = bool(developer_mode)
         self._developer_mode_callback = None
+        self._preferences = None
+        self._first_run_dialog = None
         self._job_lines: list[str] | None = None
         self._last_result: PostResult | None = None
         self._estimate: JobEstimate | None = None
@@ -80,8 +82,10 @@ class CncControlPanel(QtWidgets.QWidget):
         self._jog_pending = False
         self._check_mode_warned = False
         self.setMinimumSize(200, 120)
+        self._load_preferences()
         self._build_ui()
         self._apply_icons()
+        self._apply_preferences_to_ui()
         self._connect_signals()
         self._on_transport_changed()
 
@@ -215,6 +219,37 @@ class CncControlPanel(QtWidgets.QWidget):
             self.developer_mode_checkbox.setChecked(bool(enabled))
         if self.fake_grbl_button is not None:
             self.fake_grbl_button.setVisible(bool(enabled))
+
+    def _load_preferences(self) -> None:
+        from freecad.cnc_control.gui.preferences import load_preferences
+
+        try:
+            self._preferences = load_preferences()
+        except Exception:  # noqa: BLE001
+            self._preferences = None
+
+    def _apply_preferences_to_ui(self) -> None:
+        prefs = self._preferences
+        if prefs is None:
+            return
+        if hasattr(self, "clean_gcode_checkbox"):
+            self.clean_gcode_checkbox.setChecked(bool(prefs.clean_gcode_default))
+        if hasattr(self, "step_spin"):
+            self.step_spin.setValue(float(prefs.jog_step_mm))
+        if hasattr(self, "feed_spin"):
+            self.feed_spin.setValue(float(prefs.jog_feed_mm_min))
+        if hasattr(self, "baud_spin"):
+            self.baud_spin.setValue(int(prefs.default_baud))
+        if hasattr(self, "transport_combo"):
+            idx = self.transport_combo.findData(prefs.default_transport)
+            if idx >= 0:
+                self.transport_combo.setCurrentIndex(idx)
+
+    def show_first_run_if_needed(self, parent=None):
+        from freecad.cnc_control.gui.first_run import maybe_show_first_run
+
+        self._first_run_dialog = maybe_show_first_run(self, parent=parent)
+        return self._first_run_dialog
 
     def _current_machine_state(self) -> MachineState:
         from freecad.cnc_control.gui.panel_state import current_machine_state

@@ -95,16 +95,12 @@ class CncControlWorkbench(_WorkbenchBase):
 
     @staticmethod
     def _read_developer_mode(host) -> bool:
-        if os.environ.get("CNC_CONTROL_DEV") == "1":
-            return True
+        from freecad.cnc_control.gui.preferences import load_preferences
+
         try:
-            import FreeCAD as _FreeCAD  # type: ignore[import-not-found]
-            params = _FreeCAD.ParamGet(
-                "User parameter:BaseApp/Preferences/Mod/CNCControl"
-            )
-            return bool(params.GetBool("DeveloperMode", False))
+            return bool(load_preferences().developer_mode)
         except Exception:  # noqa: BLE001  # pragma: no cover - outside FreeCAD
-            return False
+            return os.environ.get("CNC_CONTROL_DEV") == "1"
 
     @property
     def panel(self):
@@ -244,6 +240,11 @@ class CncControlWorkbench(_WorkbenchBase):
         if self._fake_dock is not None and self._developer_mode:
             self._fake_dock.show()
             self._fake_dock.raise_()
+        if self._panel is not None and hasattr(self._panel, "show_first_run_if_needed"):
+            try:
+                self._panel.show_first_run_if_needed(parent=self._dock)
+            except Exception:  # noqa: BLE001, S110
+                pass
 
     def Deactivated(self) -> None:
         """Keep the panel and link alive when another workbench is selected."""
