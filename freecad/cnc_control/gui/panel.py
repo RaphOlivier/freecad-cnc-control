@@ -1,13 +1,16 @@
-"""Docked control panel: connection, status, real-time controls and jog."""
+"""Docked control panel facade.
+
+The panel keeps the public API and widget attributes expected by tests and
+the FreeCAD workbench, while UI construction and behavior are delegated to
+focused modules (header, tabs, state/events/actions).
+"""
+
+from __future__ import annotations
 
 import time
 
 from freecad.cnc_control.core.cam_post import PostResult
-from freecad.cnc_control.core.job_time import (
-    JobClock,
-    JobEstimate,
-)
-from freecad.cnc_control.core.transport import list_serial_ports
+from freecad.cnc_control.core.job_time import JobClock, JobEstimate
 from freecad.cnc_control.freecad_adapter.host import translate
 from freecad.cnc_control.freecad_adapter.qt import QtCore, QtGui, QtWidgets
 from freecad.cnc_control.gui.dialogs import JobDialogs
@@ -17,9 +20,6 @@ _CONTEXT = "CncControl"
 _IDLE_STATUS_INTERVAL_MS = 500
 _STREAM_STATUS_INTERVAL_MS = 25  # status reports drive the marker, not acks
 _TIME_UPDATE_INTERVAL_MS = 100
-
-
-
 
 
 def _text(source: str) -> str:
@@ -35,12 +35,19 @@ class CncControlPanel(QtWidgets.QWidget):
                  file_dialog=None, developer_mode=False) -> None:
         super().__init__(parent)
         self._bridge = bridge
+        from freecad.cnc_control.gui.controller import PanelController
+
+        self._controller = PanelController(bridge)
         self._job_source = job_source
         self._exported_job_source = exported_job_source
         self._file_dialog = file_dialog or self._choose_gcode_file
         self._dialogs = dialogs or JobDialogs()
         self._overlay = overlay
-        self._port_lister = port_lister or list_serial_ports
+        if port_lister is None:
+            from freecad.cnc_control.core.transport import list_serial_ports
+
+            port_lister = list_serial_ports
+        self._port_lister = port_lister
         self._developer_mode = bool(developer_mode)
         self._developer_mode_callback = None
         self._preferences = None
