@@ -339,115 +339,54 @@ class CncControlPanel(QtWidgets.QWidget):
         return " | ".join(parts)
 
     def export_diagnostics(self) -> None:
-        lines = [self.log_list.item(i).text() for i in range(self.log_list.count())]
-        text = "\n".join(lines)
-        self._log(_text("Diagnostics: {n} log lines").format(n=len(lines)))
-        # Copy to clipboard for convenience.
-        try:
-            QtWidgets.QApplication.clipboard().setText(text)
-        except Exception:  # noqa: BLE001, S110
-            pass
+        from freecad.cnc_control.gui.panel_settings import export_diagnostics
+
+        export_diagnostics(self)
 
     def _on_developer_mode_toggled(self, enabled: bool) -> None:
-        self._developer_mode = bool(enabled)
-        if self.fake_grbl_button is not None:
-            self.fake_grbl_button.setVisible(bool(enabled))
-        if self._developer_mode_callback is not None:
-            self._developer_mode_callback(bool(enabled))
-        # Persist the choice in FreeCAD preferences when available.
-        try:
-            import FreeCAD as _FreeCAD  # type: ignore[import-not-found]
+        from freecad.cnc_control.gui.panel_settings import on_developer_mode_toggled
 
-            params = _FreeCAD.ParamGet(
-                "User parameter:BaseApp/Preferences/Mod/CNCControl"
-            )
-            params.SetBool("DeveloperMode", bool(enabled))
-        except Exception:  # noqa: BLE001, S110
-            pass
-        if self.fake_grbl_button is None:
-            self._log(
-                _text(
-                    "Developer mode {state}: restart FreeCAD to apply.".format(
-                        state="enabled" if enabled else "disabled"
-                    )
-                )
-            )
+        on_developer_mode_toggled(self, enabled)
 
     def _send_console_command(self) -> None:
-        text = self.console_input.text().strip()
-        if not text:
-            return
-        self._bridge.submit({"cmd": "send", "params": {"line": text}})
-        self.console_input.clear()
+        from freecad.cnc_control.gui.panel_settings import send_console_command
+
+        send_console_command(self)
 
     def read_settings(self) -> None:
-        self._bridge.submit({"cmd": "settings"})
+        from freecad.cnc_control.gui.panel_settings import read_settings
+
+        read_settings(self)
 
     def write_selected_setting(self) -> None:
-        row = self.settings_table.currentRow()
-        if row < 0:
-            self._log(_text("No setting selected"))
-            return
-        code_item = self.settings_table.item(row, 0)
-        value_item = self.settings_table.item(row, 1)
-        if code_item is None or value_item is None:
-            return
-        code = code_item.text()
-        try:
-            value = float(value_item.text())
-        except ValueError:
-            self._log(_text("Invalid value"))
-            return
-        self._bridge.submit(
-            {"cmd": "write_setting", "params": {"code": code, "value": value}}
-        )
+        from freecad.cnc_control.gui.panel_settings import write_selected_setting
+
+        write_selected_setting(self)
 
     def _poll_status(self) -> None:
-        if self._streaming:
-            # A normal "status" command would sit behind the stream in the
-            # worker queue; GRBL's real-time '?' is answered inside the stream.
-            self._bridge.submit(
-                {"cmd": "realtime", "params": {"command": "status_query"}}
-            )
-        else:
-            self._bridge.submit({"cmd": "status"})
+        from freecad.cnc_control.gui.panel_jog import poll_status
+
+        poll_status(self)
 
     def jog_step(self, axis: str, sign: int) -> None:
-        """Submit one explicit incremental jog step."""
-        self._jog_pending = True
-        self._bridge.submit(
-            {
-                "cmd": "jog",
-                "params": {
-                    "axis": axis,
-                    "distance": self.step_spin.value() * sign,
-                    "feed": self.feed_spin.value(),
-                },
-            }
-        )
+        from freecad.cnc_control.gui.panel_jog import jog_step
+
+        jog_step(self, axis, sign)
 
     def start_jog(self, axis: str, sign: int) -> None:
-        """Start continuous jog on button press; stop on release/focus loss."""
-        if self._jog_timer.isActive():
-            return
-        self._jog_axis = axis
-        self._jog_sign = sign
-        self.jog_step(axis, sign)
-        self._jog_timer.start()
+        from freecad.cnc_control.gui.panel_jog import start_jog
+
+        start_jog(self, axis, sign)
 
     def _continuous_tick(self) -> None:
-        if self._jog_axis is None or self._jog_pending:
-            return
-        self.jog_step(self._jog_axis, self._jog_sign)
+        from freecad.cnc_control.gui.panel_jog import continuous_tick
+
+        continuous_tick(self)
 
     def stop_jog(self) -> None:
-        """Stop continuous jog with a real-time jog-cancel byte."""
-        had_jog = self._jog_timer.isActive() or self._jog_pending
-        self._jog_timer.stop()
-        self._jog_axis = None
-        self._jog_pending = False
-        if had_jog:
-            self._bridge.realtime("jog_cancel")
+        from freecad.cnc_control.gui.panel_jog import stop_jog
+
+        stop_jog(self)
 
     # --- event handling ---------------------------------------------------
 
