@@ -15,5 +15,7 @@ except Exception:  # noqa: S110, BLE001  # pragma: no cover - outside FreeCAD
     pass
 
 from freecad.cnc_control.freecad_adapter.workbench import register_workbench
+from freecad.cnc_control.gui.preferences_page import register_preferences_page
 
+register_preferences_page()
 register_workbench()
