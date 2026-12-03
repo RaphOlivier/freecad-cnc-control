@@ -11,7 +11,7 @@ from freecad.cnc_control.core.transport import list_serial_ports
 from freecad.cnc_control.freecad_adapter.host import translate
 from freecad.cnc_control.freecad_adapter.qt import QtCore, QtGui, QtWidgets
 from freecad.cnc_control.gui.dialogs import JobDialogs
-from freecad.cnc_control.gui.state_model import MachineState, is_allowed
+from freecad.cnc_control.gui.state_model import MachineState
 
 _CONTEXT = "CncControl"
 _IDLE_STATUS_INTERVAL_MS = 500
@@ -217,126 +217,35 @@ class CncControlPanel(QtWidgets.QWidget):
             self.fake_grbl_button.setVisible(bool(enabled))
 
     def _current_machine_state(self) -> MachineState:
-        if not self._connected:
-            return MachineState.DISCONNECTED
-        s = (self._machine_state_text or "").lower()
-        if s.startswith("alarm"):
-            return MachineState.ALARM
-        if s.startswith(("hold", "door")):
-            return MachineState.HOLD
-        if s.startswith("run"):
-            return MachineState.RUN
-        if s.startswith("jog"):
-            return MachineState.JOG
-        if s.startswith("check"):
-            return MachineState.CHECK
-        if s.startswith("home"):
-            # Homing is motion but not a streaming job; treat like run for safety.
-            return MachineState.RUN
-        return MachineState.IDLE
+        from freecad.cnc_control.gui.panel_state import current_machine_state
+
+        return current_machine_state(self)
 
     def _update_job_checklist(self) -> None:
-        if not hasattr(self, "job_checklist") or self.job_checklist is None:
-            return
-        has_job = bool(self._job_lines)
-        items = [
-            ("[x]" if has_job else "[ ]") + " " + _text("Program loaded"),
-            ("[x]" if self._preflight_ok else "[ ]") + " " + _text("Preflight accepted"),
-            ("[ ] " + _text("Start confirmed (on Start job)")),
-        ]
-        self.job_checklist.setText("\n".join(items))
+        from freecad.cnc_control.gui.panel_state import update_job_checklist
+
+        update_job_checklist(self)
 
     def _apply_state_model(self) -> None:
-        """Enable/disable controls based on state_model.ALLOWED."""
-        state = self._current_machine_state()
-        self._update_job_checklist()
-        # Connection
-        self.connect_button.setEnabled(is_allowed(state, "connect") or not self._connected)
-        self.connect_button.setEnabled(not self._connected)
-        self.disconnect_button.setEnabled(self._connected)
-        # Job actions: only when allowed and a program is loaded.
-        has_job = bool(self._job_lines)
-        can_start = is_allowed(state, "start_job") and has_job and not self._streaming
-        self.start_job_button.setEnabled(can_start)
-        self.rerun_button.setEnabled(can_start)
-        self.preflight_button.setEnabled(is_allowed(state, "preflight") and has_job)
-        self.load_job_button.setEnabled(is_allowed(state, "load_job"))
-        self.load_file_button.setEnabled(is_allowed(state, "load_file"))
-        # Jog
-        jog_allowed = is_allowed(state, "jog")
-        for btn in self.jog_buttons.values():
-            btn.setEnabled(jog_allowed)
-        self.jog_cancel_button.setEnabled(jog_allowed or is_allowed(state, "stop"))
-        # Realtime
-        self.home_button.setEnabled(is_allowed(state, "home"))
-        self.unlock_button.setEnabled(is_allowed(state, "unlock"))
-        self.hold_button.setEnabled(is_allowed(state, "hold"))
-        self.resume_button.setEnabled(is_allowed(state, "resume"))
-        self.reset_button.setEnabled(is_allowed(state, "stop"))
-        self.header_hold_button.setEnabled(is_allowed(state, "hold"))
-        self.header_resume_button.setEnabled(is_allowed(state, "resume"))
-        self.header_stop_button.setEnabled(is_allowed(state, "stop"))
-        # Overrides
-        for btn in self.override_buttons.values():
-            btn.setEnabled(is_allowed(state, "overrides"))
-        # Settings write
-        if hasattr(self, "write_settings_button") and self.write_settings_button is not None:
-            self.write_settings_button.setEnabled(is_allowed(state, "settings_write"))
+        from freecad.cnc_control.gui.panel_state import apply_state_model
+
+        apply_state_model(self)
 
     def _set_job_actions_enabled(self, enabled: bool) -> None:
-        """Keep Start and Re-run available only for an idle loaded program."""
-        # `enabled` is a legacy hint from streaming state transitions; the
-        # state model is the source of truth, but we respect the hint for
-        # streaming lockout.
-        if not enabled:
-            self.start_job_button.setEnabled(False)
-            self.rerun_button.setEnabled(False)
-            if hasattr(self, "preflight_button"):
-                self.preflight_button.setEnabled(False)
-            # Still refresh other controls.
-        self._apply_state_model()
+        from freecad.cnc_control.gui.panel_state import set_job_actions_enabled
+
+        set_job_actions_enabled(self, enabled)
 
     def start_job(self) -> None:
-        """Run the safety gates for the program that is already loaded."""
-        if self._last_result is None or not self._job_lines:
-            self._log(_text("No program loaded to start"))
-            return
-        if not self.start_job_button.isEnabled():
-            return
-        if not self._dialogs.confirm_job(self._last_result, self):
-            self._log(_text("CAM job cancelled"))
-            return
-        self.start_job_button.setEnabled(False)
-        self.rerun_button.setEnabled(False)
-        self._preflight_only = False
-        self._bridge.submit(
-            {
-                "cmd": "preflight",
-                "params": self._job_params(lines=self._job_lines),
-            }
-        )
+        from freecad.cnc_control.gui.panel_state import start_job
+
+        start_job(self)
 
     @staticmethod
     def _summarize(result: PostResult) -> str:
-        """Build the one-line job summary shown above the program view."""
-        parts = [", ".join(result.operations) or "-"]
-        if result.tools:
-            parts.append(
-                _text("Tools: {tools}").format(tools=", ".join(result.tools))
-            )
-        if result.cycle_time:
-            parts.append(
-                _text("CAM time: {time}").format(time=result.cycle_time)
-            )
-        if result.post_processor:
-            parts.append(
-                _text("Post: {post}").format(post=result.post_processor)
-            )
-        if result.source != "internal":
-            parts.append(
-                _text("Source: {source}").format(source=result.source)
-            )
-        return " | ".join(parts)
+        from freecad.cnc_control.gui.panel_state import summarize
+
+        return summarize(result)
 
     def export_diagnostics(self) -> None:
         from freecad.cnc_control.gui.panel_settings import export_diagnostics
