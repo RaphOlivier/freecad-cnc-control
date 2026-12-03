@@ -216,10 +216,14 @@ class CncControlWorkbench(_WorkbenchBase):
 
         self._register_commands()
         if hasattr(self, "appendToolbar"):  # pragma: no cover - FreeCAD only
-            self.appendToolbar("CNC Machine", MACHINE_MENU[:5])
-            self.appendToolbar("CNC Job", MACHINE_MENU[5:] + JOB_MENU)
-            self.appendMenu("CNC", ["CNC Machine"] + MACHINE_MENU)
-            self.appendMenu("CNC", ["CNC Job"] + JOB_MENU)
+            try:
+                self.appendToolbar("CNC Machine", MACHINE_MENU[:5])
+                self.appendToolbar("CNC Job", MACHINE_MENU[5:] + JOB_MENU)
+                self.appendMenu("CNC", ["CNC Machine"] + MACHINE_MENU)
+                self.appendMenu("CNC", ["CNC Job"] + JOB_MENU)
+            except Exception:  # noqa: BLE001, S110
+                # Happens in tests or when the workbench isn't registered in FreeCADGui.
+                pass
 
     def _set_developer_mode(self, enabled: bool) -> None:
         self._developer_mode = bool(enabled)
