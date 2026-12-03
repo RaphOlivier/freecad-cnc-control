@@ -37,12 +37,24 @@ def update_job_checklist(panel) -> None:
     if not hasattr(panel, "job_checklist") or panel.job_checklist is None:
         return
     has_job = bool(panel._job_lines)
+    reasons = getattr(panel, "_preflight_reasons", []) or []
     items = [
         ("[x]" if has_job else "[ ]") + " " + _text("Program loaded"),
         ("[x]" if panel._preflight_ok else "[ ]") + " " + _text("Preflight accepted"),
-        ("[ ] " + _text("Start confirmed (on Start job)")),
     ]
+    for reason in reasons:
+        items.append(f"[!] {reason}")
+    items.append("[ ] " + _text("Start confirmed (on Start job)"))
     panel.job_checklist.setText("\n".join(items))
+    if hasattr(panel, "start_job_reason"):
+        if not has_job:
+            panel.start_job_reason.setText(_text("Load a program first"))
+        elif panel._streaming:
+            panel.start_job_reason.setText(_text("Job running"))
+        elif not panel._preflight_ok:
+            panel.start_job_reason.setText(_text("Run preflight before starting"))
+        else:
+            panel.start_job_reason.setText(_text("Ready to start"))
 
 
 def apply_state_model(panel) -> None:
@@ -54,9 +66,25 @@ def apply_state_model(panel) -> None:
     panel.disconnect_button.setEnabled(panel._connected)
     # Job actions: only when allowed and a program is loaded.
     has_job = bool(panel._job_lines)
-    can_start = is_allowed(state, "start_job") and has_job and not panel._streaming
+    preflight_ok = bool(getattr(panel, "_preflight_ok", False))
+    can_start = (
+        is_allowed(state, "start_job")
+        and has_job
+        and not panel._streaming
+        and preflight_ok
+    )
+    can_rerun = is_allowed(state, "start_job") and has_job and not panel._streaming
     panel.start_job_button.setEnabled(can_start)
-    panel.rerun_button.setEnabled(can_start)
+    panel.rerun_button.setEnabled(can_rerun)
+    if hasattr(panel, "start_job_reason"):
+        if not has_job:
+            panel.start_job_reason.setText(_text("Load a program first"))
+        elif panel._streaming:
+            panel.start_job_reason.setText(_text("Job running"))
+        elif not preflight_ok:
+            panel.start_job_reason.setText(_text("Run preflight before starting"))
+        else:
+            panel.start_job_reason.setText(_text("Ready to start"))
     panel.preflight_button.setEnabled(is_allowed(state, "preflight") and has_job)
     panel.load_job_button.setEnabled(is_allowed(state, "load_job"))
     panel.load_file_button.setEnabled(is_allowed(state, "load_file"))
@@ -100,14 +128,34 @@ def start_job(panel) -> None:
     if panel._last_result is None or not panel._job_lines:
         panel._log(_text("No program loaded to start"))
         return
-    if not panel.start_job_button.isEnabled():
+    state = current_machine_state(panel)
+    if not is_allowed(state, "start_job") or panel._streaming:
         return
     if not panel._dialogs.confirm_job(panel._last_result, panel):
         panel._log(_text("CAM job cancelled"))
         return
     panel.start_job_button.setEnabled(False)
     panel.rerun_button.setEnabled(False)
+    if panel._preflight_ok:
+        check_mode = panel._dialogs.choose_check_mode(panel)
+        if check_mode is None:
+            panel._log(_text("CAM job cancelled"))
+            panel._set_job_actions_enabled(True)
+            return
+        panel._start_after_preflight = False
+        panel._bridge.submit(
+            {
+                "cmd": "stream",
+                "params": panel._job_params(
+                    lines=panel._job_lines,
+                    confirmed=True,
+                    check_mode=check_mode,
+                ),
+            }
+        )
+        return
     panel._preflight_only = False
+    panel._start_after_preflight = True
     panel._bridge.submit(
         {
             "cmd": "preflight",

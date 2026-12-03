@@ -52,6 +52,8 @@ def connect(panel) -> None:
 
 def store_program(panel, result: PostResult) -> PostResult:
     panel._preflight_ok = False
+    panel._preflight_reasons = []
+    panel._start_after_preflight = False
     panel._last_result = result
     panel._job_lines = list(result.lines)
     panel._estimate = estimate_program(panel._job_lines)

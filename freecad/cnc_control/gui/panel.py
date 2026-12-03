@@ -53,6 +53,8 @@ class CncControlPanel(QtWidgets.QWidget):
         self._machine_state_text = ""
         self._preflight_only = False
         self._preflight_ok = False
+        self._preflight_reasons = []
+        self._start_after_preflight = False
         self._live_clock = JobClock()
         self._total_time = 0.0
         self._elapsed_time = 0.0

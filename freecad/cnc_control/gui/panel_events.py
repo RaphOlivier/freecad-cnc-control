@@ -183,8 +183,15 @@ def handle_event(panel, event: dict) -> None:
         for reason in event.get("reasons", []):
             panel._log(f"{_text('reason')}: {reason}")
         panel._preflight_ok = bool(event.get("accepted"))
+        panel._preflight_reasons = list(event.get("reasons", []))
         panel._apply_state_model()
+        should_start = bool(getattr(panel, "_start_after_preflight", False))
+        panel._start_after_preflight = False
         if panel._preflight_only or not event.get("accepted") or panel._job_lines is None:
+            panel._preflight_only = False
+            panel._set_job_actions_enabled(True)
+            return
+        if not should_start:
             panel._preflight_only = False
             panel._set_job_actions_enabled(True)
             return

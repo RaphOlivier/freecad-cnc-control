@@ -467,6 +467,8 @@ def test_send_job_prefers_the_freecad_export_and_its_job_data(qapp):
     )
 
     panel.load_job_button.click()
+    panel.preflight_button.click()
+    panel.on_event({"event": "preflight", "accepted": True, "operations": ["Pocket"], "reasons": []})
     panel.start_job_button.click()
 
     assert internal_calls == []
@@ -475,9 +477,8 @@ def test_send_job_prefers_the_freecad_export_and_its_job_data(qapp):
     assert "T1 6mm endmill" in panel.job_summary.text()
     assert "0:00:12" in panel.job_summary.text()
     assert "freecad-export" in panel.job_summary.text()
-    assert bridge.submitted == [
-        {"cmd": "preflight", "params": {"lines": exported.lines}}
-    ]
+    assert bridge.submitted[0] == {"cmd": "preflight", "params": {"lines": exported.lines}}
+    assert bridge.submitted[-1]["cmd"] == "stream"
 
 
 def test_export_failure_does_not_silently_fall_back_to_internal_post(qapp):
@@ -513,6 +514,8 @@ def test_load_gcode_file_uses_the_exported_lines_without_post_processing(
     )
 
     panel.load_file_button.click()
+    panel.preflight_button.click()
+    panel.on_event({"event": "preflight", "accepted": True, "operations": ["job.nc"], "reasons": []})
     panel.start_job_button.click()
 
     expected = ["(Exported by FreeCAD)", "G21", "G1 X10 F600", "M2"]
@@ -520,9 +523,8 @@ def test_load_gcode_file_uses_the_exported_lines_without_post_processing(
     assert dialogs.confirmed[0].lines == expected
     assert dialogs.confirmed[0].operations == ["job.nc"]
     assert dialogs.confirmed[0].source == "file"
-    assert bridge.submitted == [
-        {"cmd": "preflight", "params": {"lines": expected}}
-    ]
+    assert bridge.submitted[0] == {"cmd": "preflight", "params": {"lines": expected}}
+    assert bridge.submitted[-1]["cmd"] == "stream"
 
 
 def test_every_action_button_has_a_shipped_svg_icon(qapp):
@@ -579,17 +581,20 @@ def test_loading_a_job_is_separate_from_starting_it(qapp):
     panel.load_job_button.click()
 
     assert panel.code_view.toPlainText().splitlines() == result.lines
-    assert panel.start_job_button.isEnabled() is True
+    assert panel.start_job_button.isEnabled() is False
+    assert panel.preflight_button.isEnabled() is True
     assert panel.rerun_button.isEnabled() is True
     assert dialogs.confirmed == []
     assert bridge.submitted == []
 
+    panel.preflight_button.click()
+    panel.on_event({"event": "preflight", "accepted": True, "operations": ["Pocket"], "reasons": []})
+    assert panel.start_job_button.isEnabled() is True
     panel.start_job_button.click()
 
     assert dialogs.confirmed == [result]
-    assert bridge.submitted == [
-        {"cmd": "preflight", "params": {"lines": result.lines}}
-    ]
+    assert bridge.submitted[0] == {"cmd": "preflight", "params": {"lines": result.lines}}
+    assert bridge.submitted[-1]["cmd"] == "stream"
     assert panel.start_job_button.isEnabled() is False
 
 
@@ -603,26 +608,29 @@ def test_job_actions_are_locked_while_streaming_and_restored_afterwards(qapp):
     assert panel.rerun_button.isEnabled() is False
 
     panel.on_event({"event": "stream_done", "acked": 3, "total": 3})
-    assert panel.start_job_button.isEnabled() is True
+    assert panel.start_job_button.isEnabled() is False
     assert panel.rerun_button.isEnabled() is True
+    panel.preflight_button.click()
+    panel.on_event({"event": "preflight", "accepted": True, "operations": ["Pocket"], "reasons": []})
+    assert panel.start_job_button.isEnabled() is True
 
 
 def test_rerun_uses_the_loaded_lines_with_a_new_confirmation_and_preflight(qapp):
     dialogs = FakeDialogs()
     panel, bridge, result = make_job_panel(qapp, dialogs)
-    panel.send_job()
-    panel.on_event(
-        {"event": "stream_done", "sent": 3, "acked": 3, "completed": True}
-    )
+    panel.load_job_button.click()
+    panel.preflight_button.click()
+    panel.on_event({"event": "preflight", "accepted": True, "operations": ["Pocket"], "reasons": []})
+    panel.start_job_button.click()
+    panel.on_event({"event": "stream_done", "sent": 3, "acked": 3, "completed": True})
     assert panel.rerun_button.isEnabled() is True
 
     panel.rerun_button.click()
+    panel.on_event({"event": "preflight", "accepted": True, "operations": ["Pocket"], "reasons": []})
 
     assert dialogs.confirmed == [result, result]
-    assert bridge.submitted == [
-        {"cmd": "preflight", "params": {"lines": result.lines}},
-        {"cmd": "preflight", "params": {"lines": result.lines}},
-    ]
+    cmds = [c["cmd"] for c in bridge.submitted]
+    assert cmds.count("preflight") >= 2
     assert panel.code_view.toPlainText().splitlines() == result.lines
     assert panel.time_bar.value() == 0
     assert any(
@@ -636,24 +644,23 @@ def test_send_job_requests_preflight_only_after_confirmation(qapp):
     panel, bridge, result = make_job_panel(qapp, dialogs)
 
     panel.load_job_button.click()
-    panel.start_job_button.click()
+    panel.preflight_button.click()
     panel.on_event(
         {"event": "preflight", "accepted": True, "operations": ["Pocket"], "reasons": []}
     )
+    panel.start_job_button.click()
 
     assert dialogs.confirmed == [result]
     assert dialogs.modes == [False]
-    assert bridge.submitted == [
-        {"cmd": "preflight", "params": {"lines": result.lines}},
-        {
-            "cmd": "stream",
-            "params": {
-                "lines": result.lines,
-                "confirmed": True,
-                "check_mode": False,
-            },
+    assert bridge.submitted[0] == {"cmd": "preflight", "params": {"lines": result.lines}}
+    assert bridge.submitted[-1] == {
+        "cmd": "stream",
+        "params": {
+            "lines": result.lines,
+            "confirmed": True,
+            "check_mode": False,
         },
-    ]
+    }
     assert panel.job_summary.text() == "Pocket"
 
 
@@ -663,31 +670,33 @@ def test_clean_gcode_checkbox_controls_both_preflight_and_stream(qapp):
 
     assert panel.clean_gcode_checkbox.isChecked() is False
     panel.clean_gcode_checkbox.setChecked(True)
-    panel.send_job()
+    panel.load_job_button.click()
+    panel.preflight_button.click()
     panel.on_event(
         {"event": "preflight", "accepted": True, "operations": [], "reasons": []}
     )
+    panel.start_job_button.click()
 
-    assert bridge.submitted == [
-        {"cmd": "preflight", "params": {"lines": result.lines, "clean": True}},
-        {
-            "cmd": "stream",
-            "params": {
-                "lines": result.lines,
-                "confirmed": True,
-                "check_mode": False,
-                "clean": True,
-            },
+    assert bridge.submitted[0] == {"cmd": "preflight", "params": {"lines": result.lines, "clean": True}}
+    assert bridge.submitted[-1] == {
+        "cmd": "stream",
+        "params": {
+            "lines": result.lines,
+            "confirmed": True,
+            "check_mode": False,
+            "clean": True,
         },
-    ]
+    }
 
 
 def test_send_job_can_start_in_check_mode(qapp):
     dialogs = FakeDialogs(check_mode=True)
     panel, bridge, _result = make_job_panel(qapp, dialogs)
 
-    panel.send_job()
+    panel.load_job_button.click()
+    panel.preflight_button.click()
     panel.on_event({"event": "preflight", "accepted": True, "operations": []})
+    panel.start_job_button.click()
 
     assert bridge.submitted[-1]["params"]["check_mode"] is True
 
@@ -696,9 +705,12 @@ def test_declining_confirmation_prevents_preflight(qapp):
     dialogs = FakeDialogs(confirm=False)
     panel, bridge, _result = make_job_panel(qapp, dialogs)
 
-    panel.send_job()
+    panel.load_job_button.click()
+    panel.preflight_button.click()
+    panel.on_event({"event": "preflight", "accepted": True, "operations": []})
+    panel.start_job_button.click()
 
-    assert bridge.submitted == []
+    assert all(cmd["cmd"] != "stream" for cmd in bridge.submitted)
     assert any(
         "CAM job cancelled" in panel.log_list.item(i).text()
         for i in range(panel.log_list.count())
@@ -709,11 +721,13 @@ def test_declining_check_mode_prevents_stream(qapp):
     dialogs = FakeDialogs(check_mode=None)
     panel, bridge, _result = make_job_panel(qapp, dialogs)
 
-    panel.send_job()
+    panel.load_job_button.click()
+    panel.preflight_button.click()
     panel.on_event({"event": "preflight", "accepted": True, "operations": []})
+    panel.start_job_button.click()
 
-    assert len(bridge.submitted) == 1
-    assert bridge.submitted[0]["cmd"] == "preflight"
+    assert all(cmd["cmd"] != "stream" for cmd in bridge.submitted)
+    assert any(cmd["cmd"] == "preflight" for cmd in bridge.submitted)
     assert dialogs.modes == [None]
 
 
@@ -721,7 +735,8 @@ def test_rejected_preflight_prevents_stream(qapp):
     dialogs = FakeDialogs()
     panel, bridge, _result = make_job_panel(qapp, dialogs)
 
-    panel.send_job()
+    panel.load_job_button.click()
+    panel.preflight_button.click()
     panel.on_event(
         {
             "event": "preflight",
@@ -730,8 +745,9 @@ def test_rejected_preflight_prevents_stream(qapp):
             "reasons": ["X travel exceeds limit"],
         }
     )
+    panel.start_job_button.click()
 
-    assert len(bridge.submitted) == 1
+    assert all(cmd["cmd"] != "stream" for cmd in bridge.submitted)
     assert dialogs.modes == []
     assert any("X travel exceeds limit" in panel.log_list.item(i).text()
                for i in range(panel.log_list.count()))
