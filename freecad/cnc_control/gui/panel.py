@@ -1,14 +1,11 @@
 """Docked control panel: connection, status, real-time controls and jog."""
 
 import time
-from pathlib import Path
 
 from freecad.cnc_control.core.cam_post import PostResult
 from freecad.cnc_control.core.job_time import (
     JobClock,
     JobEstimate,
-    estimate_program,
-    format_duration,
 )
 from freecad.cnc_control.core.transport import list_serial_ports
 from freecad.cnc_control.freecad_adapter.host import translate
@@ -19,30 +16,10 @@ from freecad.cnc_control.gui.state_model import MachineState, is_allowed
 _CONTEXT = "CncControl"
 _IDLE_STATUS_INTERVAL_MS = 500
 _STREAM_STATUS_INTERVAL_MS = 25  # status reports drive the marker, not acks
-_FAKE_GRBL_HOST = "127.0.0.1"
-_FAKE_GRBL_PORT = 23232
 _TIME_UPDATE_INTERVAL_MS = 100
 
-# Classic GRBL override buttons: one byte each, never queued behind G-code.
-_OVERRIDE_GROUPS = (
-    ("Feed", ("feed_set_100", "feed_increase_10", "feed_decrease_10",
-              "feed_increase_1", "feed_decrease_1")),
-    ("Rapid", ("rapid_set_100", "rapid_set_50", "rapid_set_25")),
-    ("Spindle", ("spindle_set_100", "spindle_increase_10", "spindle_decrease_10",
-                 "spindle_increase_1", "spindle_decrease_1")),
-)
 
 
-def _override_label(command: str) -> str:
-    """Short button label derived from a named override command."""
-    action = command.split("_", 1)[1]
-    if action.startswith("set_"):
-        return f"{action.removeprefix('set_')}%"
-    step = action.rsplit("_", 1)[1]
-    return f"{'+' if 'increase' in action else '-'}{step}%"
-
-
-from freecad.cnc_control.gui.log_list import LogList as _LogList
 
 
 def _text(source: str) -> str:
@@ -111,344 +88,10 @@ class CncControlPanel(QtWidgets.QWidget):
     # --- UI construction --------------------------------------------------
 
     def _build_ui(self) -> None:
-        outer = QtWidgets.QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
+        from freecad.cnc_control.gui.panel_build import build_ui
 
-        # --- Fixed header: always visible, even while scrolling tabs -------
-        from freecad.cnc_control.gui.header import HeaderWidget
+        build_ui(self)
 
-        self.header = HeaderWidget(self)
-        self.header.link_label.setText(_text("Disconnected"))
-        self.header.state_label.setText(_text("Idle"))
-        outer.addWidget(self.header)
-        # Keep legacy attribute aliases for existing code/tests.
-        self.header_link = self.header.link_label
-        self.header_state = self.header.state_label
-        self.header_position = self.header.position_label
-        self.alert_banner = self.header.alert_banner
-        self.header_hold_button = self.header.hold_button
-        self.header_resume_button = self.header.resume_button
-        self.header_stop_button = self.header.stop_button
-
-        self._scroll = QtWidgets.QScrollArea(self)
-        self._scroll.setObjectName("cnc_scroll_area")
-        self._scroll.setWidgetResizable(True)
-        self._scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
-        self._scroll.viewport().setBackgroundRole(QtGui.QPalette.Window)
-        self._scroll.viewport().setAutoFillBackground(True)
-        outer.addWidget(self._scroll)
-
-        content = QtWidgets.QWidget(self._scroll)
-        content.setObjectName("cnc_panel_content")
-        self._scroll.setWidget(content)
-        layout = QtWidgets.QVBoxLayout(content)
-        layout.setContentsMargins(4, 4, 4, 4)
-
-        self.tabs = QtWidgets.QTabWidget(content)
-        self.tabs.setObjectName("cnc_tabs")
-        layout.addWidget(self.tabs)
-
-        def make_tab(title: str, name: str) -> QtWidgets.QVBoxLayout:
-            tab = QtWidgets.QWidget(self.tabs)
-            tab.setObjectName(name)
-            tab_layout = QtWidgets.QVBoxLayout(tab)
-            tab_layout.setContentsMargins(4, 4, 4, 4)
-            self.tabs.addTab(tab, _text(title))
-            return tab_layout
-
-        connection_layout = make_tab("Machine", "tab_machine")
-        program_layout = make_tab("Job", "tab_job")
-        jog_layout = make_tab("Console", "tab_console")
-        log_layout = make_tab("Settings", "tab_settings")
-
-        connection = QtWidgets.QGroupBox(_text("Connection"), self)
-        form = QtWidgets.QFormLayout(connection)
-        self.transport_combo = QtWidgets.QComboBox(connection)
-        self.transport_combo.addItem(_text("Serial"), "serial")
-        self.transport_combo.addItem(_text("Socket"), "socket")
-        self.endpoint_label = QtWidgets.QLabel(connection)
-        self.endpoint_edit = QtWidgets.QLineEdit(connection)
-        self.endpoint_edit.setText(_FAKE_GRBL_HOST)
-        self.port_label = QtWidgets.QLabel(_text("Port"), connection)
-        self.port_spin = QtWidgets.QSpinBox(connection)
-        self.port_spin.setRange(1, 65535)
-        self.port_spin.setValue(_FAKE_GRBL_PORT)
-        self.baud_label = QtWidgets.QLabel(_text("Baud rate"), connection)
-        self.baud_spin = QtWidgets.QSpinBox(connection)
-        self.baud_spin.setRange(1200, 921600)
-        self.baud_spin.setValue(115200)
-        self.detected_label = QtWidgets.QLabel(_text("Detected"), connection)
-        self.detected_ports_combo = QtWidgets.QComboBox(connection)
-        self.detect_ports_button = QtWidgets.QPushButton(
-            _text("Detect ports"), connection
-        )
-        buttons = QtWidgets.QHBoxLayout()
-        self.connect_button = QtWidgets.QPushButton(_text("Connect"), connection)
-        self.disconnect_button = QtWidgets.QPushButton(_text("Disconnect"), connection)
-        self.fake_grbl_button = None
-        if self._developer_mode:
-            self.fake_grbl_button = QtWidgets.QPushButton(
-                _text("Connect fake GRBL"), connection
-            )
-            self.fake_grbl_button.setObjectName("fake_grbl_button")
-        buttons.addWidget(self.connect_button)
-        buttons.addWidget(self.disconnect_button)
-        buttons.addWidget(self.detect_ports_button)
-        if self.fake_grbl_button is not None:
-            buttons.addWidget(self.fake_grbl_button)
-
-        form.addRow(_text("Transport"), self.transport_combo)
-        form.addRow(self.endpoint_label, self.endpoint_edit)
-        form.addRow(self.port_label, self.port_spin)
-        form.addRow(self.baud_label, self.baud_spin)
-        form.addRow(self.detected_label, self.detected_ports_combo)
-        form.addRow(buttons)
-        connection_layout.addWidget(connection)
-
-        status = QtWidgets.QGroupBox(_text("Machine status"), self)
-        status_layout = QtWidgets.QFormLayout(status)
-        self.state_value = QtWidgets.QLabel(_text("disconnected"), status)
-        self.machine_state_value = QtWidgets.QLabel("-", status)
-        self.mpos_value = QtWidgets.QLabel("-", status)
-        self.overrides_value = QtWidgets.QLabel("-", status)
-        self.version_value = QtWidgets.QLabel("-", status)
-        for name, label in (
-            ("state_value", _text("Link")),
-            ("machine_state_value", _text("State")),
-            ("mpos_value", _text("Machine position")),
-            ("overrides_value", _text("Overrides")),
-            ("version_value", _text("GRBL version")),
-        ):
-            widget = getattr(self, name)
-            widget.setObjectName(name)
-            status_layout.addRow(label, widget)
-        connection_layout.addWidget(status)
-
-        settings_box = QtWidgets.QGroupBox(_text("GRBL settings ($$)"), self)
-        settings_layout = QtWidgets.QVBoxLayout(settings_box)
-        self.read_settings_button = QtWidgets.QPushButton(_text("Read settings"), self)
-        self.read_settings_button.setObjectName("read_settings_button")
-        self.write_settings_button = QtWidgets.QPushButton(_text("Write selected"), self)
-        self.write_settings_button.setObjectName("write_settings_button")
-        settings_buttons = QtWidgets.QHBoxLayout()
-        settings_buttons.addWidget(self.read_settings_button)
-        settings_buttons.addWidget(self.write_settings_button)
-        settings_layout.addLayout(settings_buttons)
-        self.settings_table = QtWidgets.QTableWidget(self)
-        self.settings_table.setObjectName("settings_table")
-        self.settings_table.setColumnCount(2)
-        self.settings_table.setHorizontalHeaderLabels([_text("Code"), _text("Value")])
-        self.settings_table.setEditTriggers(
-            QtWidgets.QAbstractItemView.DoubleClicked
-        )
-        settings_layout.addWidget(self.settings_table)
-        connection_layout.addWidget(settings_box)
-
-        self.developer_mode_checkbox = QtWidgets.QCheckBox(
-            _text("Developer mode (test controls)"), self
-        )
-        self.developer_mode_checkbox.setObjectName("developer_mode_checkbox")
-        self.developer_mode_checkbox.setChecked(self._developer_mode)
-        connection_layout.addWidget(self.developer_mode_checkbox)
-
-        realtime = QtWidgets.QGroupBox(_text("Program control"), self)
-        realtime_layout = QtWidgets.QHBoxLayout(realtime)
-        self.home_button = QtWidgets.QPushButton(_text("Home ($H)"), realtime)
-        self.home_button.setObjectName("home_button")
-        self.unlock_button = QtWidgets.QPushButton(_text("Unlock ($X)"), realtime)
-        self.unlock_button.setObjectName("unlock_button")
-        self.hold_button = QtWidgets.QPushButton(_text("Hold / pause"), realtime)
-        self.resume_button = QtWidgets.QPushButton(_text("Resume"), realtime)
-        self.reset_button = QtWidgets.QPushButton(_text("Stop program"), realtime)
-        self.reset_button.setObjectName("stop_job_button")
-        self.jog_cancel_button = QtWidgets.QPushButton(_text("Jog cancel"), realtime)
-        for button in (
-            self.home_button,
-            self.unlock_button,
-            self.hold_button,
-            self.resume_button,
-            self.reset_button,
-            self.jog_cancel_button,
-        ):
-            realtime_layout.addWidget(button)
-        program_layout.addWidget(realtime)
-
-        overrides = QtWidgets.QGroupBox(_text("Overrides"), self)
-        override_grid = QtWidgets.QGridLayout(overrides)
-        self.override_buttons: dict[str, QtWidgets.QPushButton] = {}
-        for row, (group, commands) in enumerate(_OVERRIDE_GROUPS):
-            override_grid.addWidget(QtWidgets.QLabel(_text(group), overrides), row, 0)
-            for column, command in enumerate(commands, start=1):
-                button = QtWidgets.QPushButton(_override_label(command), overrides)
-                button.setObjectName(f"override_{command}")
-                self.override_buttons[command] = button
-                override_grid.addWidget(button, row, column)
-        jog_layout.addWidget(overrides)
-
-        jog = QtWidgets.QGroupBox(_text("Jog"), self)
-        jog_form = QtWidgets.QFormLayout(jog)
-        self.step_spin = QtWidgets.QDoubleSpinBox(jog)
-        self.step_spin.setRange(0.01, 100.0)
-        self.step_spin.setValue(1.0)
-        self.feed_spin = QtWidgets.QDoubleSpinBox(jog)
-        self.feed_spin.setRange(1.0, 5000.0)
-        self.feed_spin.setValue(100.0)
-        step_buttons = QtWidgets.QHBoxLayout()
-        for value in (0.01, 0.1, 1.0, 10.0, 100.0):
-            button = QtWidgets.QPushButton(f"{value:g}", jog)
-            button.setCheckable(True)
-            button.clicked.connect(
-                lambda _checked=False, v=value: self.step_spin.setValue(v)
-            )
-            step_buttons.addWidget(button)
-        jog_form.addRow(_text("Step (mm)"), self.step_spin)
-        jog_form.addRow(step_buttons)
-        jog_form.addRow(_text("Feed (mm/min)"), self.feed_spin)
-        grid = QtWidgets.QGridLayout()
-        grid.setSpacing(4)
-        self.jog_buttons: dict[tuple[str, int], QtWidgets.QPushButton] = {}
-        # Directional pad (audit 2, 3.3): cross for XY, Z on the right.
-        pad = [
-            (None, ("Y", 1), ("Z", 1)),
-            (("X", -1), None, ("X", 1)),
-            (None, ("Y", -1), ("Z", -1)),
-        ]
-        for r, row in enumerate(pad):
-            for c, item in enumerate(row):
-                if item is None:
-                    continue
-                axis, sign = item
-                label = f"{axis}{'+' if sign > 0 else '-'}"
-                button = QtWidgets.QPushButton(label, jog)
-                button.setObjectName(f"jog_{axis}_{'minus' if sign < 0 else 'plus'}")
-                button.setMinimumSize(44, 44)
-                self.jog_buttons[(axis, sign)] = button
-                grid.addWidget(button, r, c)
-        jog_form.addRow(grid)
-        jog_layout.addWidget(jog)
-
-        job = QtWidgets.QGroupBox(_text("CAM job"), self)
-        job_layout = QtWidgets.QVBoxLayout(job)
-        job_actions = QtWidgets.QHBoxLayout()
-        self.send_job_button = QtWidgets.QPushButton(_text("Load CAM job"), job)
-        self.send_job_button.setObjectName("load_job_button")
-        self.load_job_button = self.send_job_button
-        self.load_file_button = QtWidgets.QPushButton(_text("Load .nc file…"), job)
-        self.load_file_button.setObjectName("load_file_button")
-        self.preflight_button = QtWidgets.QPushButton(_text("Preflight check"), job)
-        self.preflight_button.setObjectName("preflight_button")
-        self.preflight_button.setEnabled(False)
-        self.start_job_button = QtWidgets.QPushButton(_text("Start job"), job)
-        self.start_job_button.setObjectName("start_job_button")
-        self.start_job_button.setEnabled(False)
-        job_actions.addWidget(self.load_job_button)
-        job_actions.addWidget(self.load_file_button)
-        job_actions.addWidget(self.preflight_button)
-        job_actions.addWidget(self.start_job_button)
-        job_layout.addLayout(job_actions)
-        self.clean_gcode_checkbox = QtWidgets.QCheckBox(
-            _text("Clean G-code before sending"), job
-        )
-        self.clean_gcode_checkbox.setObjectName("clean_gcode_checkbox")
-        self.clean_gcode_checkbox.setChecked(False)
-        self.clean_gcode_checkbox.setToolTip(
-            _text(
-                "Remove comments and spaces before sending. "
-                "Unsafe lines are always rejected."
-            )
-        )
-        job_layout.addWidget(self.clean_gcode_checkbox)
-        self.rerun_button = QtWidgets.QPushButton(
-            _text("Re-run loaded program"), job
-        )
-        self.rerun_button.setObjectName("rerun_button")
-        self.rerun_button.setEnabled(False)
-        job_layout.addWidget(self.rerun_button)
-        self.job_summary = QtWidgets.QLabel(_text("No job loaded"), job)
-        self.job_summary.setObjectName("job_summary")
-        job_layout.addWidget(self.job_summary)
-        self.job_checklist = QtWidgets.QLabel("", job)
-        self.job_checklist.setObjectName("job_checklist")
-        self.job_checklist.setWordWrap(True)
-        job_layout.addWidget(self.job_checklist)
-        self.current_line_value = QtWidgets.QLabel(_text("Current line: -"), job)
-        self.current_line_value.setObjectName("current_line_value")
-        job_layout.addWidget(self.current_line_value)
-        self.params_value = QtWidgets.QLabel(_text("Active parameters: -"), job)
-        self.params_value.setObjectName("params_value")
-        job_layout.addWidget(self.params_value)
-        self.progress_value = QtWidgets.QLabel(_text("Progress: -"), job)
-        self.progress_value.setObjectName("progress_value")
-        job_layout.addWidget(self.progress_value)
-        self.time_bar = QtWidgets.QProgressBar(job)
-        self.time_bar.setObjectName("time_bar")
-        self.time_bar.setRange(0, 1000)
-        self.time_bar.setTextVisible(False)
-        job_layout.addWidget(self.time_bar)
-        self.time_value = QtWidgets.QLabel(_text("Time: -"), job)
-        self.time_value.setObjectName("time_value")
-        job_layout.addWidget(self.time_value)
-        self.code_view = QtWidgets.QTextEdit(job)
-        self.code_view.setObjectName("code_view")
-        self.code_view.setReadOnly(True)
-        self.code_view.setLineWrapMode(QtWidgets.QTextEdit.NoWrap)
-        self.code_view.setMaximumHeight(180)
-        font = self.code_view.font()
-        font.setFamily("monospace")
-        self.code_view.setFont(font)
-        job_layout.addWidget(QtWidgets.QLabel(_text("Program"), job))
-        job_layout.addWidget(self.code_view)
-        program_layout.addWidget(job)
-
-        log_actions = QtWidgets.QHBoxLayout()
-        log_actions.addWidget(QtWidgets.QLabel(_text("Log"), self))
-        self.copy_selected_log_button = QtWidgets.QPushButton(
-            _text("Copy selected lines"), self
-        )
-        self.copy_selected_log_button.setObjectName("copy_selected_log_button")
-        self.copy_selected_log_button.setToolTip(
-            _text("Copy the selected log lines; use Ctrl or Shift for several")
-        )
-        self.copy_all_log_button = QtWidgets.QPushButton(_text("Copy all"), self)
-        self.copy_all_log_button.setObjectName("copy_all_log_button")
-        self.copy_all_log_button.setToolTip(_text("Copy the whole log"))
-        self.export_diagnostics_button = QtWidgets.QPushButton(
-            _text("Export diagnostics"), self
-        )
-        self.export_diagnostics_button.setObjectName("export_diagnostics_button")
-        log_actions.addWidget(self.copy_selected_log_button)
-        self.log_filter = QtWidgets.QComboBox(self)
-        self.log_filter.setObjectName("log_filter")
-        self.log_filter.addItem(_text("All"), "all")
-        self.log_filter.addItem(_text("Errors"), "errors")
-        self.log_filter.addItem(_text("Sent/Received"), "traffic")
-        self.log_filter.currentIndexChanged.connect(self._apply_log_filter)
-        log_actions.addWidget(self.log_filter)
-        log_actions.addWidget(self.copy_all_log_button)
-        log_actions.addWidget(self.export_diagnostics_button)
-        log_actions.addStretch(1)
-        log_layout.addLayout(log_actions)
-        self._log_entries: list[tuple[str, str]] = []  # (kind, text)
-        self.log_list = _LogList(self)
-        self.log_list.setObjectName("log_list")
-        self.log_list.setMinimumHeight(200)
-        self.log_list.setSelectionMode(
-            QtWidgets.QAbstractItemView.ExtendedSelection
-        )
-        self.log_list.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
-        log_layout.addWidget(self.log_list)
-
-        console_row = QtWidgets.QHBoxLayout()
-        self.console_input = QtWidgets.QLineEdit(self)
-        self.console_input.setObjectName("console_input")
-        self.console_input.setPlaceholderText(_text("Manual G-code command"))
-        self.console_send_button = QtWidgets.QPushButton(_text("Send"), self)
-        self.console_send_button.setObjectName("console_send_button")
-        console_row.addWidget(self.console_input)
-        console_row.addWidget(self.console_send_button)
-        log_layout.addLayout(console_row)
-
-        self._on_transport_changed()
 
     def _apply_icons(self) -> None:
         from freecad.cnc_control.gui.panel_icons import apply_icons
@@ -456,51 +99,9 @@ class CncControlPanel(QtWidgets.QWidget):
         apply_icons(self)
 
     def _connect_signals(self) -> None:
-        self.transport_combo.currentIndexChanged.connect(self._on_transport_changed)
-        self.detect_ports_button.clicked.connect(self.detect_ports)
-        self.detected_ports_combo.currentIndexChanged.connect(
-            self._on_detected_port_selected
-        )
-        if self.fake_grbl_button is not None:
-            self.fake_grbl_button.clicked.connect(self.connect_fake_grbl)
-        self.connect_button.clicked.connect(self.connect)
-        self.disconnect_button.clicked.connect(self.disconnect)
-        if hasattr(self, "read_settings_button") and self.read_settings_button is not None:
-            self.read_settings_button.clicked.connect(self.read_settings)
-        if hasattr(self, "write_settings_button") and self.write_settings_button is not None:
-            self.write_settings_button.clicked.connect(self.write_selected_setting)
-        self.send_job_button.clicked.connect(self.load_cam_job)
-        self.load_file_button.clicked.connect(self.load_gcode_file)
-        self.preflight_button.clicked.connect(self.preflight)
-        self.start_job_button.clicked.connect(self.start_job)
-        self.rerun_button.clicked.connect(self.rerun_program)
-        self.copy_selected_log_button.clicked.connect(self.copy_selected_log)
-        self.copy_all_log_button.clicked.connect(self.copy_all_log)
-        self.console_send_button.clicked.connect(self._send_console_command)
-        self.console_input.returnPressed.connect(self._send_console_command)
-        self.developer_mode_checkbox.toggled.connect(self._on_developer_mode_toggled)
-        self.log_list.copy_requested.connect(self.copy_selected_log)
-        self.log_list.copy_all_requested.connect(self.copy_all_log)
-        self.log_list.customContextMenuRequested.connect(self._show_log_menu)
-        for command, button in self.override_buttons.items():
-            button.clicked.connect(
-                lambda _checked=False, command=command: self._bridge.realtime(command)
-            )
-        self.home_button.clicked.connect(self.home)
-        self.unlock_button.clicked.connect(self.unlock)
-        self.hold_button.clicked.connect(lambda: self._bridge.realtime("hold"))
-        self.resume_button.clicked.connect(lambda: self._bridge.realtime("resume"))
-        self.reset_button.clicked.connect(lambda: self._bridge.realtime("reset"))
-        self.header_hold_button.clicked.connect(lambda: self._bridge.realtime("hold"))
-        self.header_resume_button.clicked.connect(lambda: self._bridge.realtime("resume"))
-        self.header_stop_button.clicked.connect(lambda: self._bridge.realtime("reset"))
-        self.jog_cancel_button.clicked.connect(
-            lambda: self._bridge.realtime("jog_cancel")
-        )
-        for (axis, sign), button in self.jog_buttons.items():
-            button.pressed.connect(lambda axis=axis, sign=sign: self.start_jog(axis, sign))
-            button.released.connect(self.stop_jog)
+        from freecad.cnc_control.gui.panel_wiring import connect_signals
 
+        connect_signals(self)
     # --- user actions -----------------------------------------------------
 
     def _on_transport_changed(self) -> None:
@@ -520,45 +121,19 @@ class CncControlPanel(QtWidgets.QWidget):
             self.endpoint_edit.setText(str(device))
 
     def detect_ports(self) -> None:
-        """Enumerate serial ports without opening any of them."""
-        try:
-            ports = list(self._port_lister())
-        except Exception as exc:  # noqa: BLE001 - report in the journal
-            self._log(f"{_text('Port detection failed')}: {exc}")
-            return
-        self.detected_ports_combo.clear()
-        for device, description in ports:
-            self.detected_ports_combo.addItem(f"{device} - {description}", device)
-        if ports:
-            self.endpoint_edit.setText(ports[0][0])
-        self._log(_text("Detected {count} serial port(s)").format(count=len(ports)))
+        from freecad.cnc_control.gui.panel_actions import detect_ports
+
+        detect_ports(self)
 
     def connect_fake_grbl(self) -> None:
-        """Select and connect to the local virtual controller in one click."""
-        for index in range(self.transport_combo.count()):
-            if self.transport_combo.itemData(index) == "socket":
-                self.transport_combo.setCurrentIndex(index)
-                break
-        self.endpoint_edit.setText(_FAKE_GRBL_HOST)
-        self.port_spin.setValue(_FAKE_GRBL_PORT)
-        self.connect()
+        from freecad.cnc_control.gui.panel_actions import connect_fake_grbl
+
+        connect_fake_grbl(self)
 
     def connect(self) -> None:
-        """Submit a connect command; no transport is opened by the panel."""
-        endpoint = self.endpoint_edit.text().strip()
-        if self.transport_combo.currentData() == "serial":
-            params = {
-                "kind": "serial",
-                "port": endpoint,
-                "baudrate": int(self.baud_spin.value()),
-            }
-        else:
-            params = {
-                "kind": "socket",
-                "host": endpoint,
-                "port": int(self.port_spin.value()),
-            }
-        self._bridge.submit({"cmd": "connect", "params": params})
+        from freecad.cnc_control.gui.panel_actions import connect
+
+        connect(self)
 
     def disconnect(self) -> None:
         self._bridge.submit({"cmd": "disconnect"})
@@ -591,27 +166,9 @@ class CncControlPanel(QtWidgets.QWidget):
         self._bridge.realtime("reset")
 
     def load_cam_job(self) -> PostResult | None:
-        """Load the selected Job's exported G-code without starting it.
+        from freecad.cnc_control.gui.panel_actions import load_cam_job
 
-        When running inside FreeCAD the Job's own post processor is used, so
-        the panel shows the same G-code the owner would export. Standalone
-        panels keep the internal post-processor as a fallback. No confirmation,
-        preflight or motion is triggered by this action alone.
-        """
-        source = self._exported_job_source or self._job_source
-        if source is None:
-            self._log(_text("No CAM Job source available"))
-            return None
-        try:
-            result = source()
-        except Exception as exc:  # noqa: BLE001 - FreeCAD errors must not crash the panel
-            label = "FreeCAD export failed" if source is self._exported_job_source else "job_failed"
-            self._log(f"{_text(label)}: {exc}")
-            return None
-        if result is None or not result.lines:
-            self._log(_text("No CAM Job selected"))
-            return None
-        return self._store_program(result)
+        return load_cam_job(self)
 
     def send_job(self) -> None:
         """Compatibility shortcut: load the CAM Job, then ask to start it."""
@@ -629,48 +186,14 @@ class CncControlPanel(QtWidgets.QWidget):
         return path or None
 
     def load_gcode_file(self) -> None:
-        """Read an exported .nc file verbatim and follow the usual safety path."""
-        try:
-            path = self._file_dialog()
-        except Exception as exc:  # noqa: BLE001 - a dialog failure is not a job failure
-            self._log(f"{_text('File selection failed')}: {exc}")
-            return
-        if not path:
-            return
-        try:
-            text = Path(path).read_bytes().decode("utf-8")
-        except (OSError, UnicodeError) as exc:
-            self._log(f"{_text('File read failed')}: {exc}")
-            return
-        lines = text.splitlines()
-        if not lines:
-            self._log(_text("G-code file is empty"))
-            return
-        result = PostResult(
-            lines=lines,
-            operations=[Path(path).name],
-            source="file",
-        )
-        self._store_program(result)
+        from freecad.cnc_control.gui.panel_actions import load_gcode_file
+
+        load_gcode_file(self)
 
     def rerun_program(self) -> None:
-        """Re-send the exact program already loaded, with the same safety gates.
+        from freecad.cnc_control.gui.panel_actions import rerun_program
 
-        Nothing is re-exported and no movement is implied by this click alone:
-        the operator still confirms the job, preflight runs again and the
-        usual check-mode choice is offered. The worker clears its approval
-        after each stream, so a fresh preflight is required anyway.
-        """
-        if self._last_result is None or not self._last_result.lines:
-            self._log(_text("No program loaded to re-run"))
-            return
-        self._log(
-            _text("Re-running {lines} loaded line(s)").format(
-                lines=len(self._last_result.lines)
-            )
-        )
-        self._store_program(self._last_result)
-        self.start_job()
+        rerun_program(self)
 
     def _job_params(self, **params) -> dict:
         """Add the optional cleaning flag to a preflight/stream command."""
@@ -679,37 +202,9 @@ class CncControlPanel(QtWidgets.QWidget):
         return params
 
     def _store_program(self, result: PostResult) -> PostResult:
-        """Show a program and arm Start without moving the machine."""
-        self._preflight_ok = False
-        self._last_result = result
-        self._job_lines = list(result.lines)
-        self._estimate = estimate_program(self._job_lines)
-        self._total_time = self._estimate.total_seconds
-        self._live_clock = JobClock()
-        self._acked_seconds = 0.0
-        self._sent_seconds = 0.0
-        self._line_duration = 0.0
-        self._line_started_at = None
-        self._time_timer.stop()
-        self.job_summary.setText(self._summarize(result))
-        self._set_progress_label(0, len(self._job_lines))
-        self._set_current_line(None)
-        self._set_active_parameters(self._live_clock.state.label())
-        self.code_view.setPlainText("\n".join(self._job_lines))
-        self._highlight_line(None)
-        self._set_time(0.0)
-        self._set_job_actions_enabled(True)
-        if self._overlay is not None:
-            try:
-                self._overlay.set_program(self._job_lines)
-            except Exception as exc:  # noqa: BLE001 - display must not block a job
-                self._log(f"{_text('Path overlay unavailable')}: {exc}")
-        self._log(
-            _text("Loaded {lines} line(s); press Start job to run").format(
-                lines=len(self._job_lines)
-            )
-        )
-        return result
+        from freecad.cnc_control.gui.panel_actions import store_program
+
+        return store_program(self, result)
 
     def set_developer_mode_callback(self, callback) -> None:
         self._developer_mode_callback = callback
@@ -963,152 +458,80 @@ class CncControlPanel(QtWidgets.QWidget):
         handle_event(self, event)
 
     def _on_line_sent(self, event: dict) -> None:
-        """Highlight a sent line and start its simulated-time interpolation."""
-        code = str(event.get("code", ""))
-        number = int(event.get("line", 0) or 0)
-        before = self._live_clock.elapsed
-        self._live_clock.seconds_for(code)
-        self._set_active_parameters(self._live_clock.state.label())
-        self._set_current_line(code)
-        self._highlight_line(number if number > 0 else None)
-        timed = None
-        if self._estimate is not None and 1 <= number <= len(self._estimate.lines):
-            timed = self._estimate.lines[number - 1]
-        self._sent_seconds = timed.elapsed_before if timed else before
-        self._line_duration = (
-            timed.seconds if timed else self._live_clock.elapsed - before
-        )
-        self._line_started_at = self._now()
-        if not self._time_timer.isActive():
-            self._time_timer.start()
-        self._tick_time()
+        from freecad.cnc_control.gui.panel_time import on_line_sent
+
+        on_line_sent(self, event)
 
     def _tick_time(self) -> None:
-        """Advance the time bar while the current line is being executed."""
-        if self._line_started_at is None:
-            return
-        wall = max(self._now() - self._line_started_at, 0.0)
-        elapsed = self._sent_seconds + min(wall, self._line_duration)
-        self._set_time(max(elapsed, self._acked_seconds))
+        from freecad.cnc_control.gui.panel_time import tick_time
+
+        tick_time(self)
 
     def _set_time(self, elapsed: float) -> None:
-        """Show elapsed, total and remaining simulated time."""
-        total = self._total_time
-        elapsed = min(max(elapsed, 0.0), total) if total > 0 else 0.0
-        remaining = max(total - elapsed, 0.0)
-        self._elapsed_time = elapsed
-        self.time_value.setText(
-            _text("Time: {elapsed} / {total} (remaining {remaining})").format(
-                elapsed=format_duration(elapsed),
-                total=format_duration(total),
-                remaining=format_duration(remaining),
-            )
-        )
-        fraction = elapsed / total if total > 0 else 0.0
-        self.time_bar.setValue(round(fraction * self.time_bar.maximum()))
+        from freecad.cnc_control.gui.panel_time import set_time
+
+        set_time(self, elapsed)
 
     def _set_active_parameters(self, label: str) -> None:
-        self.params_value.setText(
-            _text("Active parameters: {state}").format(state=label)
-        )
+        from freecad.cnc_control.gui.panel_time import set_active_parameters
+
+        set_active_parameters(self, label)
 
     def _format_line(self, number: int, char_format: QtGui.QTextCharFormat,
                      scroll: bool = False) -> None:
-        """Apply a character format to one line of the read-only program view."""
-        cursor = QtGui.QTextCursor(self.code_view.document())
-        cursor.movePosition(QtGui.QTextCursor.Start)
-        cursor.movePosition(QtGui.QTextCursor.Down, QtGui.QTextCursor.MoveAnchor, number - 1)
-        cursor.movePosition(QtGui.QTextCursor.EndOfLine, QtGui.QTextCursor.KeepAnchor)
-        cursor.setCharFormat(char_format)
-        cursor.clearSelection()
-        if scroll:
-            self.code_view.setTextCursor(cursor)
+        from freecad.cnc_control.gui.panel_time import format_line
+
+        format_line(self, number, char_format, scroll=scroll)
 
     def _highlight_line(self, number: int | None) -> None:
-        """Mark one line of the read-only program view without editing it."""
-        document = self.code_view.document()
-        if number == self._active_line:
-            return
-        if (
-            self._active_line is not None
-            and 1 <= self._active_line <= document.blockCount()
-        ):
-            self._format_line(self._active_line, QtGui.QTextCharFormat())
-        self._active_line = number
-        if number is not None and 1 <= number <= document.blockCount():
-            highlight = QtGui.QTextCharFormat()
-            highlight.setBackground(self.palette().color(QtGui.QPalette.Highlight))
-            highlight.setForeground(self.palette().color(QtGui.QPalette.HighlightedText))
-            self._format_line(number, highlight, scroll=True)
+        from freecad.cnc_control.gui.panel_time import highlight_line
+
+        highlight_line(self, number)
 
     def _set_progress_label(self, acked: int, total: int) -> None:
-        self.progress_value.setText(
-            _text("Progress: {acked}/{total}").format(acked=acked, total=total)
-        )
+        from freecad.cnc_control.gui.panel_time import set_progress_label
+
+        set_progress_label(self, acked, total)
 
     def _set_current_line(self, code: str | None) -> None:
-        """Show the line being sent, cleared between jobs."""
-        text = code.strip() if code else "-"
-        self.current_line_value.setText(
-            _text("Current line: {code}").format(code=text)
-        )
+        from freecad.cnc_control.gui.panel_time import set_current_line
+
+        set_current_line(self, code)
 
     def _log(self, text: str, kind: str = "info") -> None:
-        self._log_entries.append((kind, text))
-        if self._log_entry_visible(kind):
-            self.log_list.addItem(text)
-            self.log_list.scrollToBottom()
+        from freecad.cnc_control.gui.panel_log import log
+
+        log(self, text, kind=kind)
 
     def _log_entry_visible(self, kind: str) -> bool:
-        filt = "all"
-        if hasattr(self, "log_filter") and self.log_filter is not None:
-            filt = self.log_filter.currentData() or "all"
-        if filt == "all":
-            return True
-        if filt == "errors":
-            return kind == "error"
-        if filt == "traffic":
-            return kind in {"sent", "recv"}
-        return True
+        from freecad.cnc_control.gui.panel_log import log_entry_visible
+
+        return log_entry_visible(self, kind)
 
     def _apply_log_filter(self) -> None:
-        if not hasattr(self, "log_list") or self.log_list is None:
-            return
-        self.log_list.clear()
-        for kind, message in self._log_entries:
-            if self._log_entry_visible(kind):
-                self.log_list.addItem(message)
-        self.log_list.scrollToBottom()
+        from freecad.cnc_control.gui.panel_log import apply_log_filter
+
+        apply_log_filter(self)
 
     def _log_lines(self, selected_only: bool = False) -> str:
-        """Return log lines in display order, optionally only selected ones."""
-        if selected_only:
-            rows = sorted({index.row() for index in self.log_list.selectedIndexes()})
-        else:
-            rows = range(self.log_list.count())
-        return "\n".join(self.log_list.item(row).text() for row in rows)
+        from freecad.cnc_control.gui.panel_log import log_lines
+
+        return log_lines(self, selected_only=selected_only)
 
     def copy_selected_log(self) -> None:
-        """Put the selected log lines on the clipboard, one per line."""
-        text = self._log_lines(selected_only=True)
-        if text:
-            QtWidgets.QApplication.clipboard().setText(text)
+        from freecad.cnc_control.gui.panel_log import copy_selected_log
+
+        copy_selected_log(self)
 
     def copy_all_log(self) -> None:
-        """Put the whole journal on the clipboard, one line per entry."""
-        text = self._log_lines()
-        if text:
-            QtWidgets.QApplication.clipboard().setText(text)
+        from freecad.cnc_control.gui.panel_log import copy_all_log
+
+        copy_all_log(self)
 
     def _show_log_menu(self, position) -> None:
-        menu = QtWidgets.QMenu(self.log_list)
-        selected = menu.addAction(_text("Copy selected lines"))
-        everything = menu.addAction(_text("Copy all"))
-        chosen = menu.exec_(self.log_list.mapToGlobal(position))
-        if chosen == selected:
-            self.copy_selected_log()
-        elif chosen == everything:
-            self.copy_all_log()
+        from freecad.cnc_control.gui.panel_log import show_log_menu
+
+        show_log_menu(self, position)
 
     # --- Qt lifecycle -----------------------------------------------------
 
