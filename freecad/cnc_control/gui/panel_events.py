@@ -79,6 +79,8 @@ def handle_event(panel, event: dict) -> None:
             panel.header.set_position(float(pos[0]), float(pos[1]), float(pos[2]))
         if mpos is not None:
             panel.mpos_value.setText(", ".join(f"{value:.3f}" for value in mpos))
+        if hasattr(panel, "wpos_value") and wpos is not None:
+            panel.wpos_value.setText(", ".join(f"{value:.3f}" for value in wpos))
         if wpos is not None and panel._overlay is not None:
             panel._overlay.set_tool_position(wpos)
         feed = event.get("feed")
@@ -87,9 +89,21 @@ def handle_event(panel, event: dict) -> None:
         ov_text = "-"
         if isinstance(ov, dict) and ov:
             ov_text = "/".join(str(ov.get(k, "-")) for k in ("feed", "rapid", "spindle") if k in ov) or "-"
+        elif isinstance(ov, (list, tuple)) and len(ov) >= 3:
+            ov_text = "/".join(str(v) for v in ov[:3])
         panel.header.set_feed_spindle(
             f"F {feed if feed is not None else '-'}  S {spindle if spindle is not None else '-'}  Ov {ov_text}"
         )
+        vs = getattr(panel, "_viewport_status", None)
+        if vs is not None:
+            ptxt = "-" if pos is None else f"X {pos[0]:.3f}  Y {pos[1]:.3f}  Z {pos[2]:.3f}"
+            lines = [f"CNC: {state or '-'}", f"{'WPos' if show_wpos and wpos is not None else 'MPos'} {ptxt}", f"F {feed if feed is not None else '-'}  S {spindle if spindle is not None else '-'}  Ov {ov_text}"]
+            color = (0.95, 0.45, 0.45) if str(state).lower().startswith('alarm') else (0.75, 0.95, 0.8)
+            try:
+                vs.set_status(lines, color=color)
+            except Exception:  # noqa: BLE001, S110
+                # Best-effort overlay: no 3D view/scene available.
+                pass
         state_lower = state.lower()
         if state_lower.startswith("check") and not panel._check_mode_warned:
             panel._check_mode_warned = True

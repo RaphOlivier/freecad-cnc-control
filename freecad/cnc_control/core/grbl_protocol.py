@@ -43,7 +43,12 @@ SPINDLE_OVERRIDE_COMMANDS = {
     "decrease_10": b"\x9b",
     "increase_1": b"\x9c",
     "decrease_1": b"\x9d",
+    "stop": b"\x9e",
 }
+
+CMD_SPINDLE_STOP = b"\x9e"
+CMD_FLOOD_COOLANT_TOGGLE = b"\xa0"
+CMD_MIST_COOLANT_TOGGLE = b"\xa1"
 
 # Named real-time commands accepted by the worker. Each value is one raw byte,
 # never queued behind a G-code line (commands.md).
@@ -53,6 +58,7 @@ REALTIME_COMMANDS = {
     "reset": CMD_SOFT_RESET,
     "jog_cancel": CMD_JOG_CANCEL,
     "status_query": CMD_STATUS_QUERY,
+    "spindle_stop": CMD_SPINDLE_STOP,
 }
 # Named overrides are also real-time bytes: they must never queue behind G-code.
 for _prefix, _commands in (

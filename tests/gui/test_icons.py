@@ -6,7 +6,7 @@ from freecad.cnc_control.gui.icons import ICON_NAMES, icon_path
 
 
 def test_every_icon_is_a_valid_local_svg():
-    assert len(ICON_NAMES) == 23
+    assert len(ICON_NAMES) == 27
     for name in ICON_NAMES:
         path = icon_path(name)
         root = ET.parse(path).getroot()

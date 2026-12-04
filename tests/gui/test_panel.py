@@ -241,21 +241,32 @@ def test_jog_button_sends_one_explicit_step(qapp):
 def test_realtime_buttons_send_out_of_band_commands(qapp):
     panel, bridge = make_panel(qapp)
     panel.hold_button.click()
-    panel.resume_button.click()
+    panel.play_button.click()
+    panel.pause_button.click()
+    panel.spindle_stop_button.click()
     panel.reset_button.click()
     panel.jog_cancel_button.click()
 
-    assert bridge.realtime_commands == ["hold", "resume", "reset", "jog_cancel"]
+    assert bridge.realtime_commands == [
+        "hold",
+        "resume",
+        "hold",
+        "spindle_stop",
+        "spindle_stop",
+        "spindle_stop",
+        "reset",
+        "jog_cancel",
+    ]
     assert bridge.submitted == []
 
 
 def test_stop_program_only_resets_without_motion(qapp):
-    """Stop program uses soft reset and never queues a move."""
+    """Stop program resets, stops spindle, cancels jog, and never queues motion."""
     panel, bridge = make_panel(qapp)
 
     panel.reset_button.click()
 
-    assert bridge.realtime_commands == ["reset"]
+    assert bridge.realtime_commands == ["spindle_stop", "reset"]
     assert bridge.submitted == []
 
 
@@ -378,13 +389,14 @@ def test_panel_groups_options_in_tabs(qapp):
 
     assert panel.tabs.count() == 4
     assert [panel.tabs.tabText(i) for i in range(panel.tabs.count())] == [
-        "Machine",
-        "Job",
+        "Connection",
+        "Movement",
         "Console",
         "Settings",
     ]
-    for name in ("tab_machine", "tab_job", "tab_console", "tab_settings"):
+    for name in ("tab_connection", "tab_movement", "tab_console", "tab_settings"):
         assert panel.findChild(QtWidgets.QWidget, name) is not None
+    assert panel.movement_modes.count() == 5
 
 
 class FakeOverlay:
@@ -535,12 +547,14 @@ def test_every_action_button_has_a_shipped_svg_icon(qapp):
         panel.disconnect_button: "disconnect",
         panel.fake_grbl_button: "fake_grbl",
         panel.hold_button: "hold",
-        panel.resume_button: "resume",
+        panel.play_button: "play",
+        panel.pause_button: "pause",
+        panel.spindle_stop_button: "spindle_stop",
         panel.reset_button: "reset",
         panel.jog_cancel_button: "jog_cancel",
         panel.send_job_button: "send_job",
         panel.load_file_button: "load_file",
-        panel.start_job_button: "resume",
+        panel.start_job_button: "start",
         panel.rerun_button: "rerun",
     }
     expected.update(

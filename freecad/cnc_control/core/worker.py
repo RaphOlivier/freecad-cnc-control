@@ -459,6 +459,9 @@ class Worker:
         if self._connection is None:
             self.emit_error("not_connected")
             return True
+        if self.state == STREAMING:
+            self.emit_error("job_running", message="Jog disabled while a program is running")
+            return True
         generation = params.get("_jog_generation")
         if generation is not None and generation != self._jog_generation:
             return True

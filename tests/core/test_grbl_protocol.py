@@ -101,7 +101,8 @@ def test_realtime_constants():
     assert gp.CMD_STATUS_QUERY == b"?"
     assert len(gp.FEED_OVERRIDE_COMMANDS) == 5
     assert len(gp.RAPID_OVERRIDE_COMMANDS) == 3
-    assert len(gp.SPINDLE_OVERRIDE_COMMANDS) == 5
+    assert len(gp.SPINDLE_OVERRIDE_COMMANDS) == 6
+    assert gp.SPINDLE_OVERRIDE_COMMANDS["stop"] == b"\x9e"
 
 
 def test_named_overrides_are_realtime_commands():

@@ -24,6 +24,9 @@ def poll_status(panel) -> None:
 
 def jog_step(panel, axis: str, sign: int) -> None:
     """Submit one explicit incremental jog step."""
+    if panel._streaming:
+        panel._log(_text("Jog disabled while a program is running"))
+        return
     panel._jog_pending = True
     panel._bridge.submit(
         {
@@ -39,6 +42,9 @@ def jog_step(panel, axis: str, sign: int) -> None:
 
 def start_jog(panel, axis: str, sign: int) -> None:
     """Start continuous jog on button press; stop on release/focus loss."""
+    if panel._streaming:
+        panel._log(_text("Jog disabled while a program is running"))
+        return
     if panel._jog_timer.isActive():
         return
     panel._jog_axis = axis

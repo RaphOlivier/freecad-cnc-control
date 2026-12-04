@@ -23,14 +23,7 @@ class MachineState(str, Enum):
 # Commands that may be issued in each state. Values are sets of command names.
 ALLOWED: dict[MachineState, frozenset[str]] = {
     MachineState.DISCONNECTED: frozenset(
-        {
-            "connect",
-            "load_job",
-            "load_file",
-            "preflight",
-            "start_job",
-            "console_send",
-        }
+        {"connect", "load_job", "load_file", "preflight", "start_job", "console_send"}
     ),
     MachineState.IDLE: frozenset(
         {
@@ -42,18 +35,21 @@ ALLOWED: dict[MachineState, frozenset[str]] = {
             "load_file",
             "preflight",
             "start_job",
+            "play",
             "stop",
+            "spindle_stop",
             "console_send",
             "settings_write",
+            "mdi",
         }
     ),
     MachineState.JOG: frozenset(
-        {"disconnect", "jog", "hold", "stop", "console_send"}
+        {"disconnect", "hold", "pause", "stop", "spindle_stop", "jog_cancel"}
     ),
-    MachineState.RUN: frozenset({"hold", "stop", "overrides", "console_send"}),
-    MachineState.HOLD: frozenset({"resume", "stop", "overrides", "console_send"}),
+    MachineState.RUN: frozenset({"hold", "pause", "stop", "spindle_stop", "overrides"}),
+    MachineState.HOLD: frozenset({"play", "resume", "stop", "spindle_stop", "overrides"}),
     MachineState.ALARM: frozenset(
-        {"disconnect", "load_job", "load_file", "unlock", "stop", "console_send"}
+        {"disconnect", "load_job", "load_file", "unlock", "home", "stop", "spindle_stop", "console_send"}
     ),
     MachineState.CHECK: frozenset(
         {
@@ -63,8 +59,9 @@ ALLOWED: dict[MachineState, frozenset[str]] = {
             "preflight",
             "start_job",
             "hold",
+            "pause",
             "stop",
-            "console_send",
+            "spindle_stop",
         }
     ),
 }

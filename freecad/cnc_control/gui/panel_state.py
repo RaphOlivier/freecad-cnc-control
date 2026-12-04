@@ -63,18 +63,11 @@ def apply_state_model(panel) -> None:
     update_job_checklist(panel)
     if hasattr(panel, "header"):
         panel.header.set_state(state.value)
-    # Connection
     panel.connect_button.setEnabled(not panel._connected)
     panel.disconnect_button.setEnabled(panel._connected)
-    # Job actions: only when allowed and a program is loaded.
     has_job = bool(panel._job_lines)
     preflight_ok = bool(getattr(panel, "_preflight_ok", False))
-    can_start = (
-        is_allowed(state, "start_job")
-        and has_job
-        and not panel._streaming
-        and preflight_ok
-    )
+    can_start = is_allowed(state, "start_job") and has_job and not panel._streaming and preflight_ok
     can_rerun = is_allowed(state, "start_job") and has_job and not panel._streaming
     panel.start_job_button.setEnabled(can_start)
     panel.rerun_button.setEnabled(can_rerun)
@@ -90,34 +83,44 @@ def apply_state_model(panel) -> None:
     panel.preflight_button.setEnabled(is_allowed(state, "preflight") and has_job)
     panel.load_job_button.setEnabled(is_allowed(state, "load_job"))
     panel.load_file_button.setEnabled(is_allowed(state, "load_file"))
-    # Jog
-    jog_allowed = is_allowed(state, "jog")
+
+    jog_allowed = is_allowed(state, "jog") and not panel._streaming
     for btn in panel.jog_buttons.values():
         btn.setEnabled(jog_allowed)
-    panel.jog_cancel_button.setEnabled(jog_allowed or is_allowed(state, "stop"))
-    # Work zero
+    panel.jog_cancel_button.setEnabled(True)
     zero_allowed = is_allowed(state, "zero")
     for name in ("zero_x_button", "zero_y_button", "zero_z_button", "zero_all_button", "goto_zero_button"):
         btn = getattr(panel, name, None)
         if btn is not None:
             btn.setEnabled(zero_allowed)
-    # Realtime
+
     panel.home_button.setEnabled(is_allowed(state, "home"))
     unlock_allowed = is_allowed(state, "unlock")
     panel.unlock_button.setEnabled(unlock_allowed)
     panel.unlock_button.setVisible(state.value == "Alarm")
+
     panel.hold_button.setEnabled(is_allowed(state, "hold"))
-    panel.resume_button.setEnabled(is_allowed(state, "resume"))
-    panel.reset_button.setEnabled(is_allowed(state, "stop"))
+    if hasattr(panel, "pause_button"):
+        panel.pause_button.setEnabled(is_allowed(state, "pause"))
+    if hasattr(panel, "spindle_stop_button"):
+        panel.spindle_stop_button.setEnabled(is_allowed(state, "spindle_stop") or panel._connected)
+    if hasattr(panel, "play_button"):
+        panel.play_button.setEnabled(is_allowed(state, "play") or is_allowed(state, "resume") or (can_start))
+    panel.resume_button = panel.play_button
+    panel.reset_button.setEnabled(is_allowed(state, "stop") or panel._connected)
+
     panel.header_hold_button.setEnabled(is_allowed(state, "hold"))
-    panel.header_resume_button.setEnabled(is_allowed(state, "resume"))
-    panel.header_stop_button.setEnabled(is_allowed(state, "stop"))
-    # Overrides
+    panel.header_pause_button.setEnabled(is_allowed(state, "pause"))
+    panel.header_spindle_stop_button.setEnabled(is_allowed(state, "spindle_stop") or panel._connected)
+    panel.header_play_button.setEnabled(is_allowed(state, "play") or is_allowed(state, "resume") or can_start)
+    panel.header_stop_button.setEnabled(is_allowed(state, "stop") or panel._connected)
+
     for btn in panel.override_buttons.values():
         btn.setEnabled(is_allowed(state, "overrides"))
-    # Settings write
     if hasattr(panel, "write_settings_button") and panel.write_settings_button is not None:
         panel.write_settings_button.setEnabled(is_allowed(state, "settings_write"))
+    if hasattr(panel, "mdi_send_button"):
+        panel.mdi_send_button.setEnabled(is_allowed(state, "mdi"))
 
 
 def set_job_actions_enabled(panel, enabled: bool) -> None:
@@ -139,7 +142,11 @@ def start_job(panel) -> None:
         panel._log(_text("No program loaded to start"))
         return
     state = current_machine_state(panel)
-    if not is_allowed(state, "start_job") or panel._streaming:
+    if panel._streaming:
+        return
+    # Allow preflight/start flow when disconnected? No, stream needs connection.
+    # Keep state-model guard but let DISCONNECTED through only to confirmation? No.
+    if not is_allowed(state, "start_job") and state != MachineState.DISCONNECTED:
         return
     if not panel._dialogs.confirm_job(panel._last_result, panel):
         panel._log(_text("CAM job cancelled"))

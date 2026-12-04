@@ -18,13 +18,15 @@ def apply_icons(panel) -> None:
         panel.disconnect_button: ("disconnect", "Close the link"),
         panel.home_button: ("home", "Run the GRBL homing cycle ($H)"),
         panel.unlock_button: ("unlock", "Clear alarm lock ($X)"),
-        panel.hold_button: ("hold", "Feed hold: pause the current program"),
-        panel.resume_button: ("resume", "Resume after a hold"),
+        panel.hold_button: ("hold", "Feed hold only (!)"),
+        panel.play_button: ("play", "Play / Resume (~): start or resume motion"),
+        panel.pause_button: ("pause", "Pause: feed hold (!) + spindle stop (0x9E)"),
+        panel.spindle_stop_button: ("spindle_stop", "Spindle stop only (0x9E)"),
         panel.reset_button: (
             "reset",
-            "Stop the program and clear the GRBL buffers (no movement)",
+            "Stop (0x18): stop motion/spindle/program and reset progress",
         ),
-        panel.jog_cancel_button: ("jog_cancel", "Cancel the active jog"),
+        panel.jog_cancel_button: ("jog_cancel", "Cancel the active jog (0x85)"),
         panel.send_job_button: (
             "send_job",
             "Load the exported CAM Job without starting it",
@@ -34,13 +36,15 @@ def apply_icons(panel) -> None:
             "Load an exported G-code file without starting it",
         ),
         panel.preflight_button: ("preflight", "Run preflight checks only"),
-        panel.start_job_button: ("resume", "Confirm and start the loaded program"),
+        panel.start_job_button: ("start", "Confirm and start the loaded program"),
         panel.rerun_button: ("rerun", "Re-run the loaded program with a new check"),
     }
     if panel.fake_grbl_button is not None:
         set_button_icon(panel.fake_grbl_button, "fake_grbl")
         panel.fake_grbl_button.setToolTip(_text("Connect to the local fake GRBL"))
     for button, (name, tip) in main_icons.items():
+        if button is None:
+            continue
         set_button_icon(button, name)
         button.setToolTip(_text(tip))
     for (axis, sign), button in panel.jog_buttons.items():

@@ -41,22 +41,41 @@ def connect_signals(panel) -> None:
     panel.copy_all_log_button.clicked.connect(panel.copy_all_log)
     panel.console_send_button.clicked.connect(panel._send_console_command)
     panel.console_input.returnPressed.connect(panel._send_console_command)
+    if hasattr(panel, 'mdi_send_button'):
+        panel.mdi_send_button.clicked.connect(panel.send_mdi)
+        panel.mdi_input.returnPressed.connect(panel.send_mdi)
     panel.developer_mode_checkbox.toggled.connect(panel._on_developer_mode_toggled)
     panel.log_list.copy_requested.connect(panel.copy_selected_log)
     panel.log_list.copy_all_requested.connect(panel.copy_all_log)
     panel.log_list.customContextMenuRequested.connect(panel._show_log_menu)
+    panel.log_filter.currentIndexChanged.connect(panel._apply_log_filter)
     for command, button in panel.override_buttons.items():
         button.clicked.connect(
             lambda _checked=False, command=command: panel._bridge.realtime(command)
         )
     panel.home_button.clicked.connect(panel.home)
     panel.unlock_button.clicked.connect(panel.unlock)
-    panel.hold_button.clicked.connect(lambda: panel._bridge.realtime("hold"))
-    panel.resume_button.clicked.connect(lambda: panel._bridge.realtime("resume"))
-    panel.reset_button.clicked.connect(lambda: panel._bridge.realtime("reset"))
-    panel.header_hold_button.clicked.connect(lambda: panel._bridge.realtime("hold"))
-    panel.header_resume_button.clicked.connect(lambda: panel._bridge.realtime("resume"))
-    panel.header_stop_button.clicked.connect(lambda: panel._bridge.realtime("reset"))
+    # Controls may be aliased to header buttons; connect once per object.
+    connected = set()
+    def _once(btn, slot):
+        if btn is None:
+            return
+        key = id(btn)
+        if key in connected:
+            return
+        connected.add(key)
+        btn.clicked.connect(slot)
+    _once(getattr(panel, "hold_button", None), panel.hold)
+    _once(getattr(panel, "pause_button", None), panel.pause_program)
+    _once(getattr(panel, "spindle_stop_button", None), panel.spindle_stop)
+    _once(getattr(panel, "play_button", None), panel.play)
+    _once(getattr(panel, "resume_button", None), panel.play)
+    _once(getattr(panel, "reset_button", None), panel.stop)
+    _once(getattr(panel, "header_hold_button", None), panel.hold)
+    _once(getattr(panel, "header_pause_button", None), panel.pause_program)
+    _once(getattr(panel, "header_spindle_stop_button", None), panel.spindle_stop)
+    _once(getattr(panel, "header_play_button", None), panel.play)
+    _once(getattr(panel, "header_stop_button", None), panel.stop)
     panel.jog_cancel_button.clicked.connect(lambda: panel._bridge.realtime("jog_cancel"))
     for (axis, sign), button in panel.jog_buttons.items():
         button.pressed.connect(lambda axis=axis, sign=sign: panel.start_jog(axis, sign))

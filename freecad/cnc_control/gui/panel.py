@@ -32,7 +32,7 @@ class CncControlPanel(QtWidgets.QWidget):
 
     def __init__(self, bridge, parent=None, job_source=None, dialogs=None,
                  overlay=None, port_lister=None, exported_job_source=None,
-                 file_dialog=None, developer_mode=False) -> None:
+                 file_dialog=None, developer_mode=False, viewport_status=None) -> None:
         super().__init__(parent)
         self._bridge = bridge
         from freecad.cnc_control.gui.controller import PanelController
@@ -43,6 +43,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self._file_dialog = file_dialog or self._choose_gcode_file
         self._dialogs = dialogs or JobDialogs()
         self._overlay = overlay
+        self._viewport_status = viewport_status
         if port_lister is None:
             from freecad.cnc_control.core.transport import list_serial_ports
 
@@ -175,6 +176,12 @@ class CncControlPanel(QtWidgets.QWidget):
 
         goto_xy_zero(self)
 
+    def send_mdi(self) -> None:
+        from freecad.cnc_control.gui.panel_actions import send_mdi
+
+        line = self.mdi_input.text() if hasattr(self, "mdi_input") else ""
+        send_mdi(self, line)
+
     def _on_pos_mode_toggled(self, checked: bool) -> None:
         if hasattr(self, "header") and hasattr(self.header, "pos_mode_button"):
             self.header.pos_mode_button.setText("WPos" if checked else "MPos")
@@ -199,13 +206,32 @@ class CncControlPanel(QtWidgets.QWidget):
         )
 
     def hold(self) -> None:
-        self._bridge.realtime("hold")
+        from freecad.cnc_control.gui.panel_actions import hold_motion
+
+        hold_motion(self)
 
     def resume(self) -> None:
         self._bridge.realtime("resume")
 
+    def play(self) -> None:
+        from freecad.cnc_control.gui.panel_actions import play
+
+        play(self)
+
+    def pause_program(self) -> None:
+        from freecad.cnc_control.gui.panel_actions import pause_program
+
+        pause_program(self)
+
+    def spindle_stop(self) -> None:
+        from freecad.cnc_control.gui.panel_actions import spindle_stop
+
+        spindle_stop(self)
+
     def stop(self) -> None:
-        self._bridge.realtime("reset")
+        from freecad.cnc_control.gui.panel_actions import stop_all
+
+        stop_all(self)
 
     def load_cam_job(self) -> PostResult | None:
         from freecad.cnc_control.gui.panel_actions import load_cam_job

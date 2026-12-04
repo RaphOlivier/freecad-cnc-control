@@ -21,6 +21,7 @@ from freecad.cnc_control.freecad_adapter.commands import (
 from freecad.cnc_control.freecad_adapter.host import FreeCADHost, attach_dock, translate
 from freecad.cnc_control.freecad_adapter.path_overlay import PathOverlay
 from freecad.cnc_control.freecad_adapter.qt import QtCore, QtWidgets
+from freecad.cnc_control.freecad_adapter.viewport_status import ViewportStatusOverlay
 from freecad.cnc_control.gui.fake_grbl_panel import FakeGrblControlPanel
 from freecad.cnc_control.gui.panel import CncControlPanel
 from freecad.cnc_control.gui.worker_bridge import WorkerBridge
@@ -80,6 +81,7 @@ class CncControlWorkbench(_WorkbenchBase):
         self._overlay_factory = overlay_factory or PathOverlay
         self._fake_panel_factory = fake_panel_factory or FakeGrblControlPanel
         self._overlay = None
+        self._viewport_status = None
         self._bridge = None
         self._panel = None
         self._dock = None
@@ -163,11 +165,13 @@ class CncControlWorkbench(_WorkbenchBase):
         self._bridge.start()
         self._overlay = self._overlay_factory()
         self._overlay.observe_documents()
+        self._viewport_status = ViewportStatusOverlay()
         self._panel = CncControlPanel(
             self._bridge,
             job_source=post_process_selected_job,
             exported_job_source=exported_job,
             overlay=self._overlay,
+            viewport_status=self._viewport_status,
             developer_mode=self._developer_mode,
         )
         self._panel.set_developer_mode_callback(self._set_developer_mode)

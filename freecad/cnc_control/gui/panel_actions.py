@@ -153,3 +153,60 @@ def zero_all(panel) -> None:
 def goto_xy_zero(panel) -> None:
     """User-initiated move to XY work zero (no automatic motion)."""
     panel._bridge.submit({"cmd": "send_line", "params": {"line": "G90 G0 X0 Y0"}})
+
+
+def send_mdi(panel, line: str) -> None:
+    line = (line or "").strip()
+    if not line:
+        return
+    panel._bridge.submit({"cmd": "send_line", "params": {"line": line}})
+
+
+def stop_all(panel) -> None:
+    """Stop motion/spindle/program and reset progress (user action)."""
+    # Cancel local jog timer first to prevent queued GUI jog steps.
+    had_jog = bool(getattr(panel, "_jog_timer", None) and panel._jog_timer.isActive()) or bool(getattr(panel, "_jog_pending", False))
+    if hasattr(panel, "_jog_timer"):
+        panel._jog_timer.stop()
+    panel._jog_axis = None
+    panel._jog_pending = False
+    if had_jog:
+        panel._bridge.realtime("jog_cancel")
+    panel._bridge.realtime("spindle_stop")
+    panel._bridge.realtime("reset")
+    panel._streaming = False
+    panel._start_after_preflight = False
+    panel._set_job_actions_enabled(True)
+    panel._set_progress_label(0, len(panel._job_lines or []))
+    panel._set_time(0.0)
+    panel._highlight_line(None)
+    panel._set_current_line(None)
+    panel._log(_text("Stop (0x18): motion/spindle/program stopped, progress reset"))
+
+
+def pause_program(panel) -> None:
+    """Pause: feed hold + spindle stop (user action)."""
+    panel._bridge.realtime("hold")
+    panel._bridge.realtime("spindle_stop")
+
+
+def hold_motion(panel) -> None:
+    panel._bridge.realtime("hold")
+
+
+def spindle_stop(panel) -> None:
+    panel._bridge.realtime("spindle_stop")
+
+
+def play(panel) -> None:
+    """Resume hold or start loaded/preflighted job."""
+    state = panel._current_machine_state()
+    from freecad.cnc_control.gui.state_model import MachineState
+
+    if state == MachineState.HOLD:
+        panel._bridge.realtime("resume")
+        return
+    if state == MachineState.IDLE and panel._preflight_ok and panel._job_lines:
+        panel.start_job()
+        return
+    panel._bridge.realtime("resume")
