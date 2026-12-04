@@ -198,6 +198,9 @@ class FakeGrbl:
             if self._state in ("Jog", "Hold"):
                 self._state = "Idle"
             return b""
+        # Spindle stop (0x9E) - realtime, not a percentage override.
+        if byte == 0x9E:
+            return b""
         for index, actions in enumerate((_FEED_ACTIONS, _RAPID_ACTIONS, _SPINDLE_ACTIONS)):
             action = actions.get(byte)
             if action is not None:
