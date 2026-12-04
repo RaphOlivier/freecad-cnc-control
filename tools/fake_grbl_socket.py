@@ -37,14 +37,25 @@ from freecad.cnc_control.testing.fake_grbl_control import (
 def split_requests(data: bytes) -> list[tuple[bytes, bool]]:
     """Split a read into lines and immediate real-time bytes.
 
-    The flag is True for newline-terminated lines, which are the requests
-    paced by ``--delay``. Real-time bytes (``?``, ``!``, ``~``) must stay
-    immediate, even when they share a TCP packet with G-code.
+    Real-time bytes are emitted immediately, in order, so a soft reset inside a
+    buffered TCP chunk stops the following G-code lines. Newline-terminated
+    chunks are flagged as lines (paced by --delay / --feed-clock).
     """
-    parts = data.split(b"\n")
-    requests = [(part + b"\n", True) for part in parts[:-1]]
-    if parts[-1]:
-        requests.append((parts[-1], False))
+    requests: list[tuple[bytes, bool]] = []
+    line = bytearray()
+    for byte in data:
+        if byte in REALTIME_BYTES:
+            if line:
+                requests.append((bytes(line), False))
+                line.clear()
+            requests.append((bytes([byte]), False))
+            continue
+        line.append(byte)
+        if byte == 10:  # \n
+            requests.append((bytes(line), True))
+            line.clear()
+    if line:
+        requests.append((bytes(line), False))
     return requests
 
 
@@ -140,16 +151,26 @@ def handle_data(fake, conn, data: bytes, delay: float = 0.0, clock=None,
     out-of-band E-stop halts the pace immediately and leaves the controller in
     Alarm until an explicit reset or unlock.
     """
-    state = state if state is not None else {"count": 0, "injected": False}
+    state = state if state is not None else {"count": 0, "injected": False, "resets": getattr(fake, "resets", 0)}
     if _pacing_stopped(fake):
+        return
+    # Soft reset clears GRBL RX buffer; discard data queued before we noticed it.
+    if getattr(fake, "resets", 0) != state.get("resets", 0):
+        state["resets"] = getattr(fake, "resets", 0)
         return
     if delay <= 0 and clock is None and error_at is None:
         out = fake.process(data)
         if out:
             conn.sendall(out)
+        state["resets"] = getattr(fake, "resets", 0)
         return
     for chunk, is_line in split_requests(data):
         if _pacing_stopped(fake):
+            return
+        if getattr(fake, "resets", 0) != state.get("resets", 0):
+            state["resets"] = getattr(fake, "resets", 0)
+            if clock is not None:
+                clock.reset()
             return
         _maybe_inject_error(fake, chunk, is_line, error_at, state)
         resets = getattr(fake, "resets", 0)
@@ -158,6 +179,7 @@ def handle_data(fake, conn, data: bytes, delay: float = 0.0, clock=None,
             if _pacing_stopped(fake):
                 return True
             if getattr(fake, "resets", 0) != initial_resets:
+                state["resets"] = getattr(fake, "resets", 0)
                 if clock is not None:
                     clock.reset()
                 return True
@@ -195,6 +217,12 @@ def handle_data(fake, conn, data: bytes, delay: float = 0.0, clock=None,
         out = fake.process(chunk)
         if out:
             conn.sendall(out)
+        # A soft reset byte may have been inside this chunk; drop buffered remains.
+        if getattr(fake, "resets", 0) != resets:
+            state["resets"] = getattr(fake, "resets", 0)
+            if clock is not None:
+                clock.reset()
+            return
 
 
 def serve(host: str, port: int, delay: float = 0.0, clock=None,
@@ -257,6 +285,7 @@ def serve(host: str, port: int, delay: float = 0.0, clock=None,
                                     continue
                                 if not data:
                                     break
+                            before_resets = getattr(fake, "resets", 0)
                             handle_data(
                                 fake,
                                 conn,
@@ -267,6 +296,11 @@ def serve(host: str, port: int, delay: float = 0.0, clock=None,
                                 error_at=error_at,
                                 state=error_state,
                             )
+                            if getattr(fake, "resets", 0) != before_resets:
+                                # Soft reset cleared GRBL planner/RX buffer; drop any
+                                # already-received TCP bytes that were queued locally.
+                                pending.clear()
+                                error_state["resets"] = getattr(fake, "resets", 0)
             except _PowerOffRequested:
                 print("Fake GRBL power off: data link closed", flush=True)
                 return
