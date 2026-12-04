@@ -61,6 +61,8 @@ def apply_state_model(panel) -> None:
     """Enable/disable controls based on state_model.ALLOWED."""
     state = current_machine_state(panel)
     update_job_checklist(panel)
+    if hasattr(panel, "header"):
+        panel.header.set_state(state.value)
     # Connection
     panel.connect_button.setEnabled(not panel._connected)
     panel.disconnect_button.setEnabled(panel._connected)
@@ -93,9 +95,17 @@ def apply_state_model(panel) -> None:
     for btn in panel.jog_buttons.values():
         btn.setEnabled(jog_allowed)
     panel.jog_cancel_button.setEnabled(jog_allowed or is_allowed(state, "stop"))
+    # Work zero
+    zero_allowed = is_allowed(state, "zero")
+    for name in ("zero_x_button", "zero_y_button", "zero_z_button", "zero_all_button", "goto_zero_button"):
+        btn = getattr(panel, name, None)
+        if btn is not None:
+            btn.setEnabled(zero_allowed)
     # Realtime
     panel.home_button.setEnabled(is_allowed(state, "home"))
-    panel.unlock_button.setEnabled(is_allowed(state, "unlock"))
+    unlock_allowed = is_allowed(state, "unlock")
+    panel.unlock_button.setEnabled(unlock_allowed)
+    panel.unlock_button.setVisible(state.value == "Alarm")
     panel.hold_button.setEnabled(is_allowed(state, "hold"))
     panel.resume_button.setEnabled(is_allowed(state, "resume"))
     panel.reset_button.setEnabled(is_allowed(state, "stop"))

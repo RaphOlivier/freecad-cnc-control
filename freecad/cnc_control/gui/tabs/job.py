@@ -1,4 +1,4 @@
-"""Job tab: program control, CAM job, progress."""
+"""Job tab: program control, CAM job, progress (audit 3.3)."""
 
 from __future__ import annotations
 
@@ -54,18 +54,6 @@ def build_job_tab(panel, layout: QtWidgets.QVBoxLayout) -> None:
     job_actions.addWidget(panel.preflight_button)
     job_actions.addWidget(panel.start_job_button)
     job_layout.addLayout(job_actions)
-    panel.clean_gcode_checkbox = QtWidgets.QCheckBox(
-        _text("Clean G-code before sending"), job
-    )
-    panel.clean_gcode_checkbox.setObjectName("clean_gcode_checkbox")
-    panel.clean_gcode_checkbox.setChecked(False)
-    panel.clean_gcode_checkbox.setToolTip(
-        _text(
-            "Remove comments and spaces before sending. "
-            "Unsafe lines are always rejected."
-        )
-    )
-    job_layout.addWidget(panel.clean_gcode_checkbox)
     panel.rerun_button = QtWidgets.QPushButton(
         _text("Re-run loaded program"), job
     )

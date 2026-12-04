@@ -1,27 +1,12 @@
-"""Console tab: overrides, jog, manual command entry."""
+"""Console tab: log, diagnostics, manual command (audit 3.3)."""
 
 from __future__ import annotations
 
 from freecad.cnc_control.freecad_adapter.host import translate
-from freecad.cnc_control.freecad_adapter.qt import QtWidgets
+from freecad.cnc_control.freecad_adapter.qt import QtCore, QtWidgets
+from freecad.cnc_control.gui.log_list import LogList as _LogList
 
 _CONTEXT = "CncControl"
-
-_OVERRIDE_GROUPS = (
-    ("Feed", ("feed_set_100", "feed_increase_10", "feed_decrease_10",
-              "feed_increase_1", "feed_decrease_1")),
-    ("Rapid", ("rapid_set_100", "rapid_set_50", "rapid_set_25")),
-    ("Spindle", ("spindle_set_100", "spindle_increase_10", "spindle_decrease_10",
-                 "spindle_increase_1", "spindle_decrease_1")),
-)
-
-
-def _override_label(command: str) -> str:
-    action = command.split("_", 1)[1]
-    if action.startswith("set_"):
-        return f"{action.removeprefix('set_')}%"
-    step = action.rsplit("_", 1)[1]
-    return f"{'+' if 'increase' in action else '-'}{step}%"
 
 
 def _text(source: str) -> str:
@@ -29,55 +14,44 @@ def _text(source: str) -> str:
 
 
 def build_console_tab(panel, layout: QtWidgets.QVBoxLayout) -> None:
-    overrides = QtWidgets.QGroupBox(_text("Overrides"), panel)
-    override_grid = QtWidgets.QGridLayout(overrides)
-    panel.override_buttons: dict[str, QtWidgets.QPushButton] = {}
-    for row, (group, commands) in enumerate(_OVERRIDE_GROUPS):
-        override_grid.addWidget(QtWidgets.QLabel(_text(group), overrides), row, 0)
-        for column, command in enumerate(commands, start=1):
-            button = QtWidgets.QPushButton(_override_label(command), overrides)
-            button.setObjectName(f"override_{command}")
-            panel.override_buttons[command] = button
-            override_grid.addWidget(button, row, column)
-    layout.addWidget(overrides)
+    log_actions = QtWidgets.QHBoxLayout()
+    log_actions.addWidget(QtWidgets.QLabel(_text("Log"), panel))
+    panel.copy_selected_log_button = QtWidgets.QPushButton(
+        _text("Copy selected lines"), panel
+    )
+    panel.copy_selected_log_button.setObjectName("copy_selected_log_button")
+    panel.copy_all_log_button = QtWidgets.QPushButton(_text("Copy all"), panel)
+    panel.copy_all_log_button.setObjectName("copy_all_log_button")
+    panel.export_diagnostics_button = QtWidgets.QPushButton(
+        _text("Export diagnostics"), panel
+    )
+    panel.export_diagnostics_button.setObjectName("export_diagnostics_button")
+    log_actions.addWidget(panel.copy_selected_log_button)
+    panel.log_filter = QtWidgets.QComboBox(panel)
+    panel.log_filter.setObjectName("log_filter")
+    panel.log_filter.addItem(_text("All"), "all")
+    panel.log_filter.addItem(_text("Errors"), "errors")
+    panel.log_filter.addItem(_text("Sent/Received"), "traffic")
+    panel.log_filter.currentIndexChanged.connect(panel._apply_log_filter)
+    log_actions.addWidget(panel.log_filter)
+    log_actions.addWidget(panel.copy_all_log_button)
+    log_actions.addWidget(panel.export_diagnostics_button)
+    log_actions.addStretch(1)
+    layout.addLayout(log_actions)
+    panel._log_entries: list[tuple[str, str]] = []
+    panel.log_list = _LogList(panel)
+    panel.log_list.setObjectName("log_list")
+    panel.log_list.setMinimumHeight(200)
+    panel.log_list.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
+    panel.log_list.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+    layout.addWidget(panel.log_list)
 
-    jog = QtWidgets.QGroupBox(_text("Jog"), panel)
-    jog_form = QtWidgets.QFormLayout(jog)
-    panel.step_spin = QtWidgets.QDoubleSpinBox(jog)
-    panel.step_spin.setRange(0.01, 100.0)
-    panel.step_spin.setValue(1.0)
-    panel.feed_spin = QtWidgets.QDoubleSpinBox(jog)
-    panel.feed_spin.setRange(1.0, 5000.0)
-    panel.feed_spin.setValue(100.0)
-    step_buttons = QtWidgets.QHBoxLayout()
-    for value in (0.01, 0.1, 1.0, 10.0, 100.0):
-        button = QtWidgets.QPushButton(f"{value:g}", jog)
-        button.setCheckable(True)
-        button.clicked.connect(
-            lambda _checked=False, v=value: panel.step_spin.setValue(v)
-        )
-        step_buttons.addWidget(button)
-    jog_form.addRow(_text("Step (mm)"), panel.step_spin)
-    jog_form.addRow(step_buttons)
-    jog_form.addRow(_text("Feed (mm/min)"), panel.feed_spin)
-    grid = QtWidgets.QGridLayout()
-    grid.setSpacing(4)
-    panel.jog_buttons: dict[tuple[str, int], QtWidgets.QPushButton] = {}
-    pad = [
-        (None, ("Y", 1), ("Z", 1)),
-        (("X", -1), None, ("X", 1)),
-        (None, ("Y", -1), ("Z", -1)),
-    ]
-    for r, row in enumerate(pad):
-        for c, item in enumerate(row):
-            if item is None:
-                continue
-            axis, sign = item
-            label = f"{axis}{'+' if sign > 0 else '-'}"
-            button = QtWidgets.QPushButton(label, jog)
-            button.setObjectName(f"jog_{axis}_{'minus' if sign < 0 else 'plus'}")
-            button.setMinimumSize(44, 44)
-            panel.jog_buttons[(axis, sign)] = button
-            grid.addWidget(button, r, c)
-    jog_form.addRow(grid)
-    layout.addWidget(jog)
+    console_row = QtWidgets.QHBoxLayout()
+    panel.console_input = QtWidgets.QLineEdit(panel)
+    panel.console_input.setObjectName("console_input")
+    panel.console_input.setPlaceholderText(_text("Manual G-code command"))
+    panel.console_send_button = QtWidgets.QPushButton(_text("Send"), panel)
+    panel.console_send_button.setObjectName("console_send_button")
+    console_row.addWidget(panel.console_input)
+    console_row.addWidget(panel.console_send_button)
+    layout.addLayout(console_row)

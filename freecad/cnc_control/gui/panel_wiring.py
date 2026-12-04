@@ -28,6 +28,15 @@ def connect_signals(panel) -> None:
     panel.preflight_button.clicked.connect(panel.preflight)
     panel.start_job_button.clicked.connect(panel.start_job)
     panel.rerun_button.clicked.connect(panel.rerun_program)
+    for axis, btn in (("X", getattr(panel, "zero_x_button", None)),
+                      ("Y", getattr(panel, "zero_y_button", None)),
+                      ("Z", getattr(panel, "zero_z_button", None))):
+        if btn is not None:
+            btn.clicked.connect(lambda _c=False, a=axis: panel.zero_axis(a))
+    if getattr(panel, "zero_all_button", None) is not None:
+        panel.zero_all_button.clicked.connect(panel.zero_all)
+    if getattr(panel, "goto_zero_button", None) is not None:
+        panel.goto_zero_button.clicked.connect(panel.goto_xy_zero)
     panel.copy_selected_log_button.clicked.connect(panel.copy_selected_log)
     panel.copy_all_log_button.clicked.connect(panel.copy_all_log)
     panel.console_send_button.clicked.connect(panel._send_console_command)

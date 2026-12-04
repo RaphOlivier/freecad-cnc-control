@@ -160,6 +160,35 @@ class CncControlPanel(QtWidgets.QWidget):
     def soft_reset(self) -> None:
         self._bridge.realtime("reset")
 
+    def zero_axis(self, axis: str) -> None:
+        from freecad.cnc_control.gui.panel_actions import zero_axis
+
+        zero_axis(self, axis)
+
+    def zero_all(self) -> None:
+        from freecad.cnc_control.gui.panel_actions import zero_all
+
+        zero_all(self)
+
+    def goto_xy_zero(self) -> None:
+        from freecad.cnc_control.gui.panel_actions import goto_xy_zero
+
+        goto_xy_zero(self)
+
+    def _on_pos_mode_toggled(self, checked: bool) -> None:
+        if hasattr(self, "header") and hasattr(self.header, "pos_mode_button"):
+            self.header.pos_mode_button.setText("WPos" if checked else "MPos")
+        try:
+            from freecad.cnc_control.gui.preferences import set_preference
+
+            set_preference("ShowWPos", bool(checked))
+            if self._preferences is not None:
+                from dataclasses import replace
+
+                self._preferences = replace(self._preferences, show_wpos=bool(checked))
+        except Exception:  # noqa: BLE001, S110
+            pass
+
     def preflight(self) -> None:
         if not self._job_lines:
             self._log(_text("No program loaded"))
@@ -253,6 +282,11 @@ class CncControlPanel(QtWidgets.QWidget):
             idx = self.transport_combo.findData(prefs.default_transport)
             if idx >= 0:
                 self.transport_combo.setCurrentIndex(idx)
+        if hasattr(self, "header") and hasattr(self.header, "pos_mode_button"):
+            self.header.pos_mode_button.setChecked(bool(prefs.show_wpos))
+            self.header.pos_mode_button.setText(
+                "WPos" if prefs.show_wpos else "MPos"
+            )
 
     def show_first_run_if_needed(self, parent=None):
         from freecad.cnc_control.gui.first_run import maybe_show_first_run

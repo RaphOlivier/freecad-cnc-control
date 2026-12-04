@@ -1,4 +1,4 @@
-"""Machine tab: connection, status, GRBL settings, developer mode."""
+"""Machine tab: connection, jog, work zero, status (audit 3.3)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,9 @@ def _text(source: str) -> str:
 
 def build_machine_tab(panel, layout: QtWidgets.QVBoxLayout) -> None:
     connection = QtWidgets.QGroupBox(_text("Connection"), panel)
+    connection.setCheckable(True)
+    connection.setChecked(True)
+    panel.connection_group = connection
     form = QtWidgets.QFormLayout(connection)
     panel.transport_combo = QtWidgets.QComboBox(connection)
     panel.transport_combo.addItem(_text("Serial"), "serial")
@@ -78,29 +81,57 @@ def build_machine_tab(panel, layout: QtWidgets.QVBoxLayout) -> None:
         status_layout.addRow(label, widget)
     layout.addWidget(status)
 
-    settings_box = QtWidgets.QGroupBox(_text("GRBL settings ($$)"), panel)
-    settings_layout = QtWidgets.QVBoxLayout(settings_box)
-    panel.read_settings_button = QtWidgets.QPushButton(_text("Read settings"), panel)
-    panel.read_settings_button.setObjectName("read_settings_button")
-    panel.write_settings_button = QtWidgets.QPushButton(
-        _text("Write selected"), panel
-    )
-    panel.write_settings_button.setObjectName("write_settings_button")
-    settings_buttons = QtWidgets.QHBoxLayout()
-    settings_buttons.addWidget(panel.read_settings_button)
-    settings_buttons.addWidget(panel.write_settings_button)
-    settings_layout.addLayout(settings_buttons)
-    panel.settings_table = QtWidgets.QTableWidget(panel)
-    panel.settings_table.setObjectName("settings_table")
-    panel.settings_table.setColumnCount(2)
-    panel.settings_table.setHorizontalHeaderLabels([_text("Code"), _text("Value")])
-    panel.settings_table.setEditTriggers(QtWidgets.QAbstractItemView.DoubleClicked)
-    settings_layout.addWidget(panel.settings_table)
-    layout.addWidget(settings_box)
+    jog = QtWidgets.QGroupBox(_text("Jog"), panel)
+    jog_form = QtWidgets.QFormLayout(jog)
+    panel.step_spin = QtWidgets.QDoubleSpinBox(jog)
+    panel.step_spin.setRange(0.01, 100.0)
+    panel.step_spin.setValue(1.0)
+    panel.feed_spin = QtWidgets.QDoubleSpinBox(jog)
+    panel.feed_spin.setRange(1.0, 5000.0)
+    panel.feed_spin.setValue(100.0)
+    step_buttons = QtWidgets.QHBoxLayout()
+    for value in (0.01, 0.1, 1.0, 10.0, 100.0):
+        button = QtWidgets.QPushButton(f"{value:g}", jog)
+        button.clicked.connect(
+            lambda _checked=False, v=value: panel.step_spin.setValue(v)
+        )
+        step_buttons.addWidget(button)
+    jog_form.addRow(_text("Step (mm)"), panel.step_spin)
+    jog_form.addRow(step_buttons)
+    jog_form.addRow(_text("Feed (mm/min)"), panel.feed_spin)
+    grid = QtWidgets.QGridLayout()
+    grid.setSpacing(4)
+    panel.jog_buttons: dict[tuple[str, int], QtWidgets.QPushButton] = {}
+    pad = [
+        (None, ("Y", 1), ("Z", 1)),
+        (("X", -1), None, ("X", 1)),
+        (None, ("Y", -1), ("Z", -1)),
+    ]
+    for r, row in enumerate(pad):
+        for c, item in enumerate(row):
+            if item is None:
+                continue
+            axis, sign = item
+            label = f"{axis}{'+' if sign > 0 else '-'}"
+            button = QtWidgets.QPushButton(label, jog)
+            button.setObjectName(f"jog_{axis}_{'minus' if sign < 0 else 'plus'}")
+            button.setMinimumSize(44, 44)
+            panel.jog_buttons[(axis, sign)] = button
+            grid.addWidget(button, r, c)
+    jog_form.addRow(grid)
+    layout.addWidget(jog)
 
-    panel.developer_mode_checkbox = QtWidgets.QCheckBox(
-        _text("Developer mode (test controls)"), panel
-    )
-    panel.developer_mode_checkbox.setObjectName("developer_mode_checkbox")
-    panel.developer_mode_checkbox.setChecked(panel._developer_mode)
-    layout.addWidget(panel.developer_mode_checkbox)
+    work_zero = QtWidgets.QGroupBox(_text("Work zero"), panel)
+    wz_layout = QtWidgets.QHBoxLayout(work_zero)
+    panel.zero_x_button = QtWidgets.QPushButton(_text("Zero X"), work_zero)
+    panel.zero_y_button = QtWidgets.QPushButton(_text("Zero Y"), work_zero)
+    panel.zero_z_button = QtWidgets.QPushButton(_text("Zero Z"), work_zero)
+    panel.zero_all_button = QtWidgets.QPushButton(_text("Zero all"), work_zero)
+    panel.goto_zero_button = QtWidgets.QPushButton(_text("Go to XY zero"), work_zero)
+    panel.goto_zero_button.setToolTip(_text("User-initiated move: G90 G0 X0 Y0"))
+    for btn in (
+        panel.zero_x_button, panel.zero_y_button,
+        panel.zero_z_button, panel.zero_all_button, panel.goto_zero_button,
+    ):
+        wz_layout.addWidget(btn)
+    layout.addWidget(work_zero)

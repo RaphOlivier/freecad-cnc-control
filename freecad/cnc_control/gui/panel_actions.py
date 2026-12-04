@@ -137,3 +137,19 @@ def rerun_program(panel) -> None:
     )
     panel._store_program(panel._last_result)
     panel.start_job()
+
+
+def zero_axis(panel, axis: str) -> None:
+    axis = str(axis).upper()
+    if axis not in {"X", "Y", "Z"}:
+        return
+    panel._bridge.submit({"cmd": "send_line", "params": {"line": f"G10 L20 P0 {axis}0"}})
+
+
+def zero_all(panel) -> None:
+    panel._bridge.submit({"cmd": "send_line", "params": {"line": "G10 L20 P0 X0 Y0 Z0"}})
+
+
+def goto_xy_zero(panel) -> None:
+    """User-initiated move to XY work zero (no automatic motion)."""
+    panel._bridge.submit({"cmd": "send_line", "params": {"line": "G90 G0 X0 Y0"}})

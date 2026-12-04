@@ -32,6 +32,9 @@ def handle_event(panel, event: dict) -> None:
         panel.version_value.setText(str(event.get("version", "")))
         panel._status_timer.setInterval(_IDLE_STATUS_INTERVAL_MS)
         panel._status_timer.start()
+        panel.header.set_link(_text("Connected"))
+        if hasattr(panel, "connection_group"):
+            panel.connection_group.setChecked(False)
         panel._log(_text("Connected"))
         panel._apply_state_model()
     elif kind == "disconnected":
@@ -57,21 +60,36 @@ def handle_event(panel, event: dict) -> None:
         panel._apply_state_model()
         if panel._overlay is not None:
             panel._overlay.clear_tool_position()
+        panel.header.set_state(_text("Disconnected"))
+        panel.header.set_link(_text("Disconnected"))
+        panel.header.clear_alert()
+        if hasattr(panel, "connection_group"):
+            panel.connection_group.setChecked(True)
         panel._log(_text("Disconnected"))
     elif kind == "status":
         state = str(event.get("state", ""))
         panel._machine_state_text = state
         panel.machine_state_value.setText(state)
-        panel.header_state.setText(state or "-")
+        panel.header.set_state(state or "-")
         mpos = event.get("mpos")
-        if mpos is not None:
-            panel.header_position.setText(
-                "X {:.3f}  Y {:.3f}  Z {:.3f}".format(*mpos)
-            )
-            panel.mpos_value.setText(", ".join(f"{value:.3f}" for value in mpos))
         wpos = event.get("wpos")
+        show_wpos = bool(getattr(getattr(panel, "_preferences", None), "show_wpos", True))
+        pos = wpos if (show_wpos and wpos is not None) else mpos
+        if pos is not None and len(pos) >= 3:
+            panel.header.set_position(float(pos[0]), float(pos[1]), float(pos[2]))
+        if mpos is not None:
+            panel.mpos_value.setText(", ".join(f"{value:.3f}" for value in mpos))
         if wpos is not None and panel._overlay is not None:
             panel._overlay.set_tool_position(wpos)
+        feed = event.get("feed")
+        spindle = event.get("spindle")
+        ov = event.get("overrides") or {}
+        ov_text = "-"
+        if isinstance(ov, dict) and ov:
+            ov_text = "/".join(str(ov.get(k, "-")) for k in ("feed", "rapid", "spindle") if k in ov) or "-"
+        panel.header.set_feed_spindle(
+            f"F {feed if feed is not None else '-'}  S {spindle if spindle is not None else '-'}  Ov {ov_text}"
+        )
         state_lower = state.lower()
         if state_lower.startswith("check") and not panel._check_mode_warned:
             panel._check_mode_warned = True

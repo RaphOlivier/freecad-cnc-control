@@ -68,4 +68,10 @@ def build_ui(self) -> None:
     build_console_tab(self, make_tab("Console", "tab_console"))
     build_settings_tab(self, make_tab("Settings", "tab_settings"))
 
+    if hasattr(self, "header") and hasattr(self.header, "pos_mode_button"):
+        show_wpos = bool(getattr(getattr(self, "_preferences", None), "show_wpos", True))
+        self.header.pos_mode_button.setChecked(show_wpos)
+        self.header.pos_mode_button.setText("WPos" if show_wpos else "MPos")
+        self.header.pos_mode_button.toggled.connect(self._on_pos_mode_toggled)
+
     self._on_transport_changed()
