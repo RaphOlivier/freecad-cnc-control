@@ -14,6 +14,11 @@ def _text(source: str) -> str:
     return translate(_CONTEXT, source)
 
 
+def _gm(source: str) -> str:
+    """Translate a GRBL error/alarm message (context ``GrblMessages``)."""
+    return translate("GrblMessages", source)
+
+
 def handle_event(panel, event: dict) -> None:
     """Update panel widgets from a worker event (GUI thread only)."""
     kind = event.get("event")
@@ -110,7 +115,7 @@ def handle_event(panel, event: dict) -> None:
             panel._log(
                 _text(
                     "Controller is in check mode ($C): movements are ignored. "
-                    "Use Reset or $X to exit."
+                    "Send $C again or use Reset to exit."
                 )
             )
         if state_lower.startswith("alarm"):
@@ -122,7 +127,11 @@ def handle_event(panel, event: dict) -> None:
                     alarm_code = None
             if alarm_code is not None:
                 desc, action = describe_alarm(alarm_code)
-                panel.header.show_alert(f"Alarm {alarm_code}: {desc} — {action}")
+                panel.header.show_alert(
+                    _text("Alarm {code}: {description} — {action}").format(
+                        code=alarm_code, description=_gm(desc), action=_gm(action)
+                    )
+                )
             else:
                 panel.header.show_alert(state)
         elif state_lower in {"idle", "run", "jog", "hold", "door", "home", "sleep"}:
@@ -153,6 +162,13 @@ def handle_event(panel, event: dict) -> None:
         if panel._overlay is not None:
             panel._overlay.clear_tool_position()
         panel._log(_text("Soft reset: job stopped and GRBL buffers cleared"))
+    elif kind == "watchdog_hold":
+        message = _text(
+            "Job paused: the interface stopped responding. "
+            "Check the machine, then press Resume."
+        )
+        panel._log(message, kind="error")
+        panel.header.show_alert(message)
     elif kind == "error":
         code = event.get("code")
         detail = (
@@ -167,7 +183,9 @@ def handle_event(panel, event: dict) -> None:
             try:
                 num = int(code.split(":", 1)[1])
                 desc, action = describe_error(num)
-                alert = f"Error {num}: {desc} — {action}"
+                alert = _text("Error {code}: {description} — {action}").format(
+                    code=num, description=_gm(desc), action=_gm(action)
+                )
             except Exception:  # noqa: BLE001, S110
                 pass
         panel.header.show_alert(alert)

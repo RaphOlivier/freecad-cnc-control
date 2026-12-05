@@ -828,3 +828,12 @@ def test_overlay_is_optional_for_the_panel(qapp):
     panel.on_event({"event": "status", "state": "Idle", "wpos": [0.0, 0.0, 0.0]})
 
     assert panel._overlay is None
+
+
+def test_watchdog_hold_is_announced_to_the_operator(qapp):
+    panel, bridge = make_panel(qapp)
+    bridge.event_received.emit({"event": "watchdog_hold"})
+    banner = panel.header.alert_banner
+    assert not banner.isHidden()
+    assert "paused" in banner.text().lower()
+    assert "resume" in banner.text().lower()

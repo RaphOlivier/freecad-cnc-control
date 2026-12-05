@@ -4,8 +4,14 @@ All notable changes to this project are documented here, in reverse chronologica
 
 ## [Unreleased]
 
+### Added
+- Complete French interface: 285 texts in `resources/translations/CNCControl_fr.ts` and the compiled `CNCControl_fr.qm` that FreeCAD actually loads (before, there was no `.qm` and the `.ts` covered 12 texts). GRBL error and alarm messages are translated too. `tools/update_translations.py` extracts every `_text()` / `translate()` text and the GRBL messages, keeps existing translations, marks new texts unfinished, and can build the `.qm` (`--check`, `--compile`).
+
 ### Fixed
 - The vendored pyserial in `_vendor/` could never be imported: its modules use absolute `import serial`, so `_import_serial()` returned `None` whenever pyserial was not installed system-wide (the case inside FreeCAD) and serial connections failed with a misleading message. The loader now appends the `_vendor` directory to `sys.path` last, so a system install always wins, and reports why the import failed.
+- The GUI watchdog never fired during a job: `_check_watchdog` only ran in the worker's outer loop, which is blocked while a stream is in flight, and the `heartbeat` messages sat in the command queue behind the stream. The heartbeat is now recorded immediately in `Worker.submit()` and the streamer calls the watchdog at every loop iteration (`on_tick`). The panel now tells the operator when a feed hold was sent automatically (`watchdog_hold`).
+- Wrong GRBL messages: about twenty `error:n` descriptions did not match GRBL 1.1 (for example `error:20` is an unsupported command, not an axis problem), the probe alarms 4 and 5 were swapped, alarm 10 was missing and the non-existent codes 18 and 19 were listed. The table was rewritten from the GRBL 1.1 code list. A line longer than the limit answers `error:11`, not `error:14` (corrected in the preflight message and the manual test).
+- The check-mode hint said to leave `$C` with `$X`; it is `$C` again or a soft reset.
 - `tests/core/test_jog_backlog.py` was timing-flaky: its fake controller slept while handling a jog step and therefore read the `0x85` cancel byte late.
 
 ## [0.0.18] - 2026-11-30

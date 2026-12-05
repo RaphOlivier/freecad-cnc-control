@@ -90,6 +90,7 @@ class CharacterCountingStreamer:
         on_status=None,
         on_sent=None,
         clean: bool = False,
+        on_tick=None,
     ) -> StreamResult:
         """Stream lines; returns a StreamResult. Never sends past the buffer.
 
@@ -99,6 +100,9 @@ class CharacterCountingStreamer:
         acknowledged line; error lines consume an ack but are not reported as
         machined progress. ``on_status`` receives interleaved status reports,
         so position queries made during the stream do not wait until its end.
+        ``on_tick`` is called at every loop iteration (at least every read
+        timeout), so the caller can run safety checks such as a UI watchdog
+        while this call blocks. It must be quick and must not raise.
         ``on_sent`` receives the 1-based line number and the source text as
         soon as a line is written, before its acknowledgement arrives. With
         ``clean`` disabled the source text is sent unchanged.
@@ -119,6 +123,8 @@ class CharacterCountingStreamer:
                     self.write_realtime(data)
                     if on_realtime is not None:
                         on_realtime(data)
+            if on_tick is not None:
+                on_tick()
             if stop_event is not None and stop_event.is_set():
                 result.cancelled = True
                 return result

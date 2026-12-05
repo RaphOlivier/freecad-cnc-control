@@ -142,7 +142,7 @@ def test_validate_job_lines_checks_the_text_that_will_be_sent():
     # because GRBL ignores comments; only the raw serial buffer matters.
     assert validate_job_lines(["(" + "x" * 100 + ")"]) == []
     reasons = validate_job_lines(["G1X" + "1" * 90])
-    assert any("line 1" in r and "error:14" in r for r in reasons)
+    assert any("line 1" in r and "error:11" in r for r in reasons)
     # A raw line that is long but whose useful text is short is refused
     # because of the serial buffer, not the 79-char GRBL limit.
     raw_long = "G1 X1 " + "(" + "y" * 120 + ")"

@@ -141,6 +141,12 @@ class Worker:
         if cmd == "realtime":
             self._queue_realtime(command.get("params") or {})
             return
+        if cmd == "heartbeat":
+            # Out-of-band like real-time bytes: run() does not read the command
+            # queue while a stream is in flight, which is exactly when the
+            # watchdog needs the heartbeat.
+            self._handle_heartbeat({})
+            return
         if cmd in _BUSY_REJECT and self.state == STREAMING:
             self.emit_error("busy_streaming", command=cmd)
             return
@@ -737,6 +743,7 @@ class Worker:
                 on_status=self._emit_status,
                 on_sent=report_sent,
                 clean=clean,
+                on_tick=self._check_watchdog,
             )
         except (TimeoutError, ConnectionError, ResponseDesync) as exc:
             self.emit_error("stream_failed", message=str(exc))

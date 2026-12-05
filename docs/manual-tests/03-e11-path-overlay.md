@@ -195,7 +195,7 @@ dépôt. Un arrêt logiciel ne remplace jamais un arrêt d’urgence matériel.
 
     - Charge `audit-long-line.nc`, puis clique sur **Start job**. Le preflight
       doit refuser le job avec un message indiquant plus de 79 caractères
-      (`error:14`), que la case de nettoyage soit cochée ou non. Rien n’est
+      (`error:11`), que la case de nettoyage soit cochée ou non. Rien n’est
       envoyé au faux GRBL.
     - Relance le faux GRBL avec la commande de l’étape 3, charge
       `audit-long-job.nc`, clique sur **Start job** et choisis le mode réel,

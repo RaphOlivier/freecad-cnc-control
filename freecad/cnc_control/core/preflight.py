@@ -123,7 +123,7 @@ def validate_job_lines(lines: Iterable[str], clean: bool = False) -> list[str]:
         if len(useful) > GRBL_MAX_LINE_CHARS:
             reasons.append(
                 f"line {number}: longer than {GRBL_MAX_LINE_CHARS} characters"
-                " (GRBL error:14)"
+                " (GRBL error:11)"
             )
             continue
         if not clean and len(line) + 1 > 127:

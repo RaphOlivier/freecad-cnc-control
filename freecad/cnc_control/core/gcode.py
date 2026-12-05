@@ -43,7 +43,7 @@ _UNSUPPORTED_G = {10, 28, 30, 43, 53, 92}  # offsets, homing moves, probing setu
 _WCS_SWITCH_G = frozenset()
 
 # GRBL 1.1 line buffer: 80 bytes, i.e. at most 79 characters once comments and
-# whitespace are removed (longer lines answer error:14).
+# whitespace are removed (longer lines answer error:11).
 GRBL_MAX_LINE_CHARS = 79
 
 

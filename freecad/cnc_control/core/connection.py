@@ -149,7 +149,8 @@ class GrblConnection:
 
     def stream(self, lines, stop_event=None, realtime_queue=None, on_realtime=None,
                on_progress=None, on_status=None, on_sent=None,
-               clean: bool = False, rx_buffer_size: int = RX_BUFFER_SIZE) -> StreamResult:
+               clean: bool = False, rx_buffer_size: int = RX_BUFFER_SIZE,
+               on_tick=None) -> StreamResult:
         """Stream G-code lines with character counting (see core/streamer.py)."""
         return CharacterCountingStreamer(
             self._transport, rx_buffer_size=rx_buffer_size
@@ -162,4 +163,5 @@ class GrblConnection:
             on_status=on_status,
             on_sent=on_sent,
             clean=clean,
+            on_tick=on_tick,
         )
