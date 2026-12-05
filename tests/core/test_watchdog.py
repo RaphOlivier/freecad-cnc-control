@@ -102,8 +102,9 @@ def test_watchdog_stays_quiet_while_heartbeats_keep_arriving():
 
 def test_heartbeat_is_recorded_immediately_not_queued_behind_the_stream():
     worker = Worker(transport_factories={}, emit=lambda event: None)
-    before = worker._last_heartbeat
-    time.sleep(0.01)
+    # An old, fixed timestamp: comparing two monotonic readings taken a few
+    # milliseconds apart is not reliable on Windows (about 15 ms resolution).
+    worker._last_heartbeat = -1.0
     worker.submit({"cmd": "heartbeat"})
     assert worker._commands.qsize() == 0
-    assert worker._last_heartbeat > before
+    assert worker._last_heartbeat > -1.0
