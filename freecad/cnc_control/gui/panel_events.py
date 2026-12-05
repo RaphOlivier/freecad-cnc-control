@@ -110,14 +110,18 @@ def handle_event(panel, event: dict) -> None:
                 # Best-effort overlay: no 3D view/scene available.
                 pass
         state_lower = state.lower()
-        if state_lower.startswith("check") and not panel._check_mode_warned:
-            panel._check_mode_warned = True
-            panel._log(
-                _text(
+        if state_lower.startswith("check"):
+            if not panel._check_mode_warned:
+                panel._check_mode_warned = True
+                message = _text(
                     "Controller is in check mode ($C): movements are ignored. "
                     "Send $C again or use Reset to exit."
                 )
-            )
+                panel._log(message)
+                if not panel._streaming:  # not a dry run the operator chose
+                    panel.header.show_alert(message)
+        else:
+            panel._check_mode_warned = False  # announce it again next time
         if state_lower.startswith("alarm"):
             alarm_code = None
             if ":" in state:

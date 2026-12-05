@@ -837,3 +837,25 @@ def test_watchdog_hold_is_announced_to_the_operator(qapp):
     assert not banner.isHidden()
     assert "paused" in banner.text().lower()
     assert "resume" in banner.text().lower()
+
+
+def test_leftover_check_mode_is_announced_with_a_banner_and_cleared_on_exit(qapp):
+    panel, _bridge = make_panel(qapp)
+    banner = panel.header.alert_banner
+    panel.on_event({"event": "status", "state": "Check"})
+    assert not banner.isHidden()
+    assert "check mode" in banner.text().lower()
+    logged = panel.log_list.count()
+    panel.on_event({"event": "status", "state": "Check"})
+    assert panel.log_list.count() == logged  # announced once, not on every report
+    panel.on_event({"event": "status", "state": "Idle"})
+    assert banner.isHidden()  # the controller left check mode
+    panel.on_event({"event": "status", "state": "Check"})
+    assert not banner.isHidden()  # entering it again is announced again
+
+
+def test_deliberate_dry_run_does_not_raise_the_check_mode_banner(qapp):
+    panel, _bridge = make_panel(qapp)
+    panel._streaming = True  # a dry run chosen by the operator is in progress
+    panel.on_event({"event": "status", "state": "Check"})
+    assert panel.header.alert_banner.isHidden()
