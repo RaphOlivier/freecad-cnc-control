@@ -205,3 +205,27 @@ def test_empty_program_is_not_attached(qapp):
 
     assert overlay.set_program(["(no motion)"]) is False
     assert scene.children == []
+
+
+def test_destroyed_scene_is_tolerated_when_a_document_closes(qapp):
+    """FreeCAD may destroy the Coin scene before the observer slot runs."""
+
+    class DestroyedScene(Node):
+        def findChild(self, child):
+            raise RuntimeError("Internal C++ object already deleted")
+
+    scene = DestroyedScene()
+    overlay = PathOverlay(coin=COIN, view_provider=lambda: View(scene))
+    app = App()
+    overlay.observe_documents(app=app)
+    overlay.set_program(["G21 G90", "G0 X1"])
+
+    # No exception, and the overlay forgets the job so a later document can
+    # attach a fresh path.
+    app.observers[0].slotDeletedDocument(object())
+
+    assert overlay.revealed_count == 0
+    assert overlay.set_progress(2) is False
+
+    overlay.close()
+    assert app.observers == []

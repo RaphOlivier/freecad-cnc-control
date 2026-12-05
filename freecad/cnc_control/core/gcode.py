@@ -38,9 +38,11 @@ _WORD_RE = re.compile(
 _MOTION_CODES = {0: "G0", 1: "G1", 2: "G2", 3: "G3"}
 _PLANE_AXES = {17: (0, 1), 18: (0, 2), 19: (1, 2)}
 _UNSUPPORTED_G = {10, 28, 30, 43, 53, 92}  # offsets, homing moves, probing setup
-# G55..G59 switch the work coordinate system. Accepted (audit 2, F7): the
-# active offset reported by the controller is used for the bounds check.
-_WCS_SWITCH_G = frozenset()
+# G55..G59 switch the work coordinate system after preflight read the active
+# offset, so the checked bounds would no longer apply. G54 is accepted on the
+# documented assumption that it is the active system; full G54..G59 support
+# needs $G/$# parsing and is tracked separately.
+_WCS_SWITCH_G = frozenset({55, 56, 57, 58, 59})
 
 # GRBL 1.1 line buffer: 80 bytes, i.e. at most 79 characters once comments and
 # whitespace are removed (longer lines answer error:11).
@@ -372,7 +374,13 @@ def analyze(lines: Iterable[str]) -> GcodeAnalysis:
         axes = _scaled(words, "XYZIJKR", scale)
         feed = words["F"] * scale if "F" in words else None
         has_axis = any(letter in axes for letter in "XYZ")
-        if not has_axis or unsupported:
+        # A full circle can be written with centre offsets only ("G2 I5 J0"),
+        # with no endpoint word to move to. It is still motion, and its extent
+        # must reach the bounds check and the path overlay.
+        has_arc_centre = motion in ("G2", "G3") and any(
+            letter in axes for letter in "IJK"
+        )
+        if not (has_axis or has_arc_centre) or unsupported:
             continue
 
         target = _linear_target(current, axes, absolute)

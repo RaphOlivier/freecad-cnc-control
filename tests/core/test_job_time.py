@@ -24,6 +24,15 @@ def test_arc_uses_arc_length_not_chord():
     assert abs(estimate.total_seconds - quarter_circle_seconds) < 1e-9
 
 
+def test_full_circle_without_endpoint_is_timed_as_a_whole_turn():
+    # "G2 I5 J0" has no endpoint word; it is a full circle of radius 5.
+    estimate = estimate_program(["G21", "G90", "G2 I5 J0 F600"])
+    full_circle_seconds = 2.0 * math.pi * 5.0 / 600.0 * 60.0
+
+    assert abs(estimate.total_seconds - full_circle_seconds) < 1e-9
+    assert estimate.lines[2].state.position == (0.0, 0.0, 0.0)
+
+
 def test_dwell_and_inches_are_counted():
     estimate = estimate_program(["G20", "G1 X1 F60", "G4 P0.5"])
 

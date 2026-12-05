@@ -156,7 +156,12 @@ class JobClock:
         target = _linear_target(start, axes, distance == "absolute")
 
         length = 0.0
-        if any(letter in words for letter in "XYZ"):
+        # Full circles are written with centre offsets only ("G2 I5 J0") and
+        # have no endpoint word; they still take time and must be paced.
+        has_arc_centre = motion in ("G2", "G3") and any(
+            letter in axes for letter in "IJK"
+        )
+        if any(letter in axes for letter in "XYZ") or has_arc_centre:
             length = self._motion_length(start, target, axes, motion, plane)
 
         seconds = self.minimum

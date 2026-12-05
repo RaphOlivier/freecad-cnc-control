@@ -48,6 +48,27 @@ def test_arc_is_sampled_and_its_full_extent_is_in_bounds():
     assert any("arc sampled" in warning for warning in analysis.warnings)
 
 
+def test_full_circle_without_endpoint_is_analysed_and_bounded():
+    # Some posts emit a full circle with centre offsets only, no X/Y word.
+    analysis = analyze(["G21 G90 G17", "G0 X0 Y0", "G2 I5 J0"])
+    assert len(analysis.segments) == 2
+    arc = analysis.segments[1]
+    assert arc.motion == "G2"
+    assert arc.start == pytest.approx((0.0, 0.0, 0.0))
+    assert arc.end == pytest.approx((0.0, 0.0, 0.0))
+    assert analysis.bounds.minimum == pytest.approx((0.0, -5.0, 0.0))
+    assert analysis.bounds.maximum == pytest.approx((10.0, 5.0, 0.0))
+
+
+def test_full_circle_in_the_zx_plane_is_analysed():
+    # G18 selects XZ; the centre sits at Z=5, so the circle spans X -5..5 and
+    # Z 0..10.
+    analysis = analyze(["G21 G90 G18", "G0 X0 Z0", "G3 I0 K5"])
+    assert len(analysis.segments) == 2
+    assert analysis.bounds.minimum == pytest.approx((-5.0, 0.0, 0.0))
+    assert analysis.bounds.maximum == pytest.approx((5.0, 0.0, 10.0))
+
+
 def test_semicolon_comments_and_operation_names():
     analysis = analyze(["; header", "(OP: Finish)", "G1 X1 ; trailing comment"])
     assert analysis.operations == ["Finish"]

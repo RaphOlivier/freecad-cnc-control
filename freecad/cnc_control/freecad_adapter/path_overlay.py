@@ -93,11 +93,19 @@ class PathOverlay:
 
     def _detach(self) -> None:
         """Remove the current root from its scene without resetting the job."""
-        if self._scene is not None and self._root is not None:
-            find = getattr(self._scene, "findChild", None)
-            if find is None or find(self._root) >= 0:
-                self._scene.removeChild(self._root)
+        scene, root = self._scene, self._root
         self._scene = None
+        if scene is None or root is None:
+            return
+        try:
+            find = getattr(scene, "findChild", None)
+            if find is None or find(root) >= 0:
+                scene.removeChild(root)
+        except RuntimeError:
+            # Closing the document may already have destroyed the Coin scene
+            # and its nodes before this slot runs; there is nothing left to
+            # detach and the stale references must still be dropped.
+            pass
 
     def clear(self, reset_tool: bool = False) -> None:
         """Remove the overlay from the scene graph and forget the job."""
