@@ -43,6 +43,7 @@ class PathOverlay:
         self._tool_position: tuple[float, float, float] | None = None
         self._machined_line = None
         self._machined_counts: tuple[int, ...] = ()
+        self._machined_applied = 0  # entries already written to the Coin field
         self._marker_switch = None
         self._marker_transform = None
 
@@ -114,6 +115,7 @@ class PathOverlay:
         self._progress = None
         self._machined_line = None
         self._machined_counts = ()
+        self._machined_applied = 0
         self._marker_switch = None
         self._marker_transform = None
         if reset_tool:
@@ -168,6 +170,7 @@ class PathOverlay:
             root.addChild(machined)
             self._machined_line = machined_line
             self._machined_counts = tuple(counts)
+            self._machined_applied = 0
         else:
             self._machined_line = None
             self._machined_counts = ()
@@ -215,12 +218,24 @@ class PathOverlay:
             return False
         self._attach()
         if self._machined_line is not None:
-            revealed = list(self._machined_counts[: self.revealed_count])
-            field = self._machined_line.numVertices
-            field.deleteValues(0)
-            if revealed:
-                field.setValues(0, len(revealed), revealed)
+            self._reveal_machined_segments()
         return True
+
+    def _reveal_machined_segments(self) -> None:
+        """Append the newly revealed segments to the machined path.
+
+        Only the new entries are written: rewriting the whole revealed prefix at
+        every acknowledged line costs more and more as the job advances.
+        """
+        field = self._machined_line.numVertices
+        target = self.revealed_count
+        if target < self._machined_applied:  # progress never goes back; be safe
+            field.deleteValues(0)
+            self._machined_applied = 0
+        if target > self._machined_applied:
+            new = list(self._machined_counts[self._machined_applied : target])
+            field.setValues(self._machined_applied, len(new), new)
+            self._machined_applied = target
 
     def set_tool_position(self, point) -> bool:
         """Move the marker to work coordinates and show it."""

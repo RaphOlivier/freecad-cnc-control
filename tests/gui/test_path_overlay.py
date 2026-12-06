@@ -10,12 +10,17 @@ class Field:
 
     def __init__(self) -> None:
         self.values: list | tuple | float | int = []
+        self.writes: list[tuple[int, int]] = []
 
     def setValue(self, *values) -> None:
         self.values = list(values) if len(values) > 1 else values[0]
 
     def setValues(self, start, count, values) -> None:
-        self.values = list(values)
+        # Like Coin's SoMField::setValues: write at ``start`` and grow if needed.
+        current = list(self.values) if isinstance(self.values, list) else []
+        current[start : start + count] = list(values)
+        self.values = current
+        self.writes.append((start, count))
 
     def deleteValues(self, start) -> None:
         self.values = []
@@ -229,3 +234,20 @@ def test_destroyed_scene_is_tolerated_when_a_document_closes(qapp):
 
     overlay.close()
     assert app.observers == []
+
+
+def test_progress_writes_only_the_newly_revealed_segments(qapp):
+    overlay, scene = make_overlay()
+    overlay.set_program(["G21 G90", "G0 X1", "G1 Y2", "G1 X3"])
+    line_sets = [node for node in _walk(scene) if isinstance(node, SoLineSet)]
+    revealed = line_sets[1].numVertices
+    revealed.writes.clear()
+
+    overlay.set_progress(2)
+    overlay.set_progress(3)
+    overlay.set_progress(4)
+
+    # One segment per call at a growing offset, never the whole prefix again:
+    # copying it every time made big jobs slower and slower.
+    assert revealed.writes == [(0, 1), (1, 1), (2, 1)]
+    assert revealed.values == [2, 2, 2]
