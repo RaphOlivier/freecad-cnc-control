@@ -34,13 +34,14 @@ sur l’arrêt d’urgence matériel, et **sans lancer de programme**.
 ## Phase A — Connexion, sans mouvement
 
 1. Dans FreeCAD, ouvre l’atelier *Contrôle CNC*.
-2. Onglet *Connexion* : *Transport* = *Serial*, *Port* = le port réel
-   (par exemple `/dev/ttyUSB0`), *Baud* = le débit du contrôleur.
+2. Onglet *Connexion* : *Type de liaison* = *Série*, *Port* = le port réel
+   (par exemple `/dev/ttyUSB0` ; *Détecter les ports* les liste), *Bauds* = le
+   débit du contrôleur.
 3. Clique sur *Connecter*.
 4. Attendu, sans aucun mouvement :
-   - *Lien* passe à *Connecté* ;
-   - *État machine* affiche *Au repos* (*Idle*) ou *Alarme* ;
-   - *Version GRBL* affiche `1.1...` ;
+   - *Liaison* passe à *Connecté* ;
+   - *État de la machine* affiche *Au repos* ou *Alarme* ;
+   - *Version de GRBL* affiche `1.1...` ;
    - *MPos* et *WPos* affichent des nombres.
 5. Si l’état est *Alarme*, ne force rien : clique sur *Déverrouiller ($X)*
    seulement si tu sais pourquoi l’alarme est là. Note le code affiché.
@@ -52,8 +53,8 @@ un axe part en butée. Coupe l’alimentation et note ce qui s’est passé.
 
 ## Phase B — Lecture seule des réglages `$$`
 
-1. Onglet *Réglages* (ou *GRBL settings ($$)*), clique sur *Read settings ($$)*.
-2. Ne clique **pas** sur *Write selected*.
+1. Dans le groupe *Réglages GRBL ($$)*, clique sur *Lire les réglages ($$)*.
+2. Ne clique **pas** sur *Écrire la sélection ($x=valeur)*.
 3. Recopie au moins ces valeurs dans le rapport :
    - `$20` (soft limits), `$21` (hard limits), `$22` (homing), `$23` (homing
      direction) ;
@@ -73,15 +74,18 @@ prise d’origine.
    du cycle.
 3. Attendu : la machine va chercher ses contacts, recule, puis s’arrête. L’état
    revient à *Au repos*.
-4. **Point critique** : relève `MPos` juste après le `$H`. GRBL place
-   normalement le zéro machine sur le contact d’origine ; on attend donc
-   `0.000`. Le signe utile se lit ensuite, en phase D : après un petit
-   déplacement **vers la zone de travail** (à l’opposé des contacts),
-   `MPos` doit devenir **négatif** ou rester nul.
-   - Si `MPos` reste dans `[-travel, 0]`, la règle actuelle est confirmée.
-   - Si `MPos` devient **positif**, **arrête la procédure** et envoie une
-     capture : le pré-vol suppose le mauvais espace machine et doit être
-     corrigé avant tout job.
+4. **Point critique** : relève `MPos` juste après le `$H`. Dans GRBL 1.1,
+   l'espace machine reste dans `[-course, 0]` : après la prise d'origine,
+   `MPos` est proche de `0` côté contacts d'origine, décalé du recul `$27`
+   (par défaut 1 mm), donc typiquement `-1.000` si les contacts sont du côté
+   « zéro », ou proche de `-course` s'ils sont de l'autre côté (selon `$23`).
+   **Il n'est jamais positif.** Note les trois valeurs.
+   - Si toutes les valeurs de `MPos` sont dans `[-course, 0]`, la règle
+     actuelle est confirmée (en phase D, un déplacement vers la zone de
+     travail doit rester dans cet intervalle).
+   - Si une valeur de `MPos` est **positive**, **arrête la procédure** et
+     envoie une capture : le pré-vol suppose le mauvais espace machine et doit
+     être corrigé avant tout job.
 5. Si `$22=0`, ne lance pas `$H` : note *non homé* et passe à la phase D.
 
 ## Phase D — Premier déplacement demandé à la main
@@ -108,10 +112,15 @@ Machine homée ou non, broche arrêtée, outil dégagé.
 2. Clique sur *Pause (!)* : le mouvement doit s’arrêter et l’état passer à
    *Hold*.
 3. Clique sur *Reprendre* : le mouvement repart et se termine.
-4. Relance un déplacement continu, puis clique sur *Reset* (ou *Stop program*
-   selon le bouton affiché) : le contrôleur redémarre, l’état revient à
-   *Au repos* et la position est conservée.
-5. Vérifie qu’après un Reset tu peux reconnecter et relire `MPos` sans mouvement.
+4. Relance un déplacement continu, puis clique sur *Arrêt (0x18)* (reset
+   logiciel) **pendant** le mouvement. Attendu : le mouvement s’arrête
+   et GRBL passe en **alarme 3** (« Reset pendant un mouvement ; la position
+   est probablement perdue »). Le bandeau le dit en français. Clique sur
+   *Déverrouiller ($X)* ; la position affichée peut être fausse. Si `$22=1`,
+   refais une prise d’origine (`$H`) avant de continuer.
+5. Vérifie ensuite que tu peux te reconnecter et relire `MPos` sans mouvement.
+   Un reset donné quand la machine est **à l’arrêt** (état *Au repos*) ne
+   déclenche pas d’alarme.
 
 Ne teste l’arrêt d’urgence matériel que selon la procédure du fabricant, pas
 comme un simple bouton de cette liste.
