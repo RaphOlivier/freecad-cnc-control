@@ -93,6 +93,17 @@ def _parse_name(name: str) -> tuple[str, int] | None:
     return letter, int(number)
 
 
+def _number(value: float) -> str:
+    """Format a G-code number: fixed point, 4 decimals at most, no exponent.
+
+    ``:g`` is not usable here: it keeps 6 significant digits (1234.5678 would
+    become 1234.57) and switches to exponent notation (1e-05, 1e+06), which
+    GRBL rejects with error:2.
+    """
+    text = f"{value:.4f}".rstrip("0").rstrip(".")
+    return "0" if text in ("", "-0") else text
+
+
 def _format_parameters(parameters: Mapping[str, float], scale: float) -> str | None:
     output: list[str] = []
     for letter in _PARAMETER_ORDER:
@@ -104,7 +115,7 @@ def _format_parameters(parameters: Mapping[str, float], scale: float) -> str | N
         if not math.isfinite(value):
             return None
         factor = scale if letter in _SCALED_PARAMETERS else 1.0
-        output.append(f"{letter}{value * factor:g}")
+        output.append(f"{letter}{_number(value * factor)}")
     return "".join(output)
 
 

@@ -120,3 +120,32 @@ def test_command_from_line_parses_words_and_ignores_comments():
         "G1", {"X": 2.0, "Y": -3.0, "F": 100.0}
     )
     assert command_from_line("(only a comment)") is None
+
+
+def _post_lines(*commands):
+    from freecad.cnc_control.core.cam_post import CamOperation, post_process
+
+    return post_process([CamOperation("t", list(commands))], header=False).lines[1:]
+
+
+def test_numbers_never_use_exponent_notation_which_grbl_rejects():
+    lines = _post_lines(
+        CamCommand("G1", {"X": 1_000_000.0, "Y": 0.00001, "F": 800}),
+        CamCommand("M3", {"S": 1_000_000}),
+    )
+    assert lines == ["G1X1000000Y0F800", "M3S1000000"]
+    assert not any("e" in line.lower() for line in lines)
+
+
+def test_coordinates_keep_0_1_micrometre_precision_on_long_travel():
+    assert _post_lines(CamCommand("G1", {"X": 1234.5678})) == ["G1X1234.5678"]
+    assert _post_lines(CamCommand("G0", {"X": 123456.789})) == ["G0X123456.789"]
+
+
+def test_negative_zero_is_written_as_zero():
+    assert _post_lines(CamCommand("G1", {"Z": -0.0, "Y": -0.00004})) == ["G1Y0Z0"]
+
+
+def test_inch_values_are_still_converted_exactly():
+    lines = _post_lines(CamCommand("G20", {}), CamCommand("G1", {"X": 1.0, "F": 10.0}))
+    assert lines == ["G1X25.4F254"]
