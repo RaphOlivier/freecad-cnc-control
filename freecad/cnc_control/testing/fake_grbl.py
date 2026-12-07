@@ -61,6 +61,15 @@ class FakeGrbl:
         self._state = "Idle"
         self._mpos = (0.0, 0.0, 0.0)
         self._wco = (0.0, 0.0, 0.0)
+        self._wcs_offsets = {
+            "G54": (0.0, 0.0, 0.0),
+            "G55": (0.0, 0.0, 0.0),
+            "G56": (0.0, 0.0, 0.0),
+            "G57": (0.0, 0.0, 0.0),
+            "G58": (0.0, 0.0, 0.0),
+            "G59": (0.0, 0.0, 0.0),
+        }
+        self._active_wcs = "G54"
         self._check_mode = False
         self._settings = dict(DEFAULT_SETTINGS)
         self._error_queue: list[int] = []
@@ -81,9 +90,19 @@ class FakeGrbl:
         self._alarm_queue.append(code)
         self._state = "Alarm"
 
-    def set_work_offset(self, offset: tuple[float, float, float]) -> None:
+    def set_work_offset(self, offset: tuple[float, float, float], wcs: str = "G54") -> None:
         """Set the reported WCO without moving the machine (test control)."""
         self._wco = tuple(offset)
+        if wcs in self._wcs_offsets:
+            self._wcs_offsets[wcs] = tuple(offset)
+
+    def set_wcs_offset(self, wcs: str, offset: tuple[float, float, float]) -> None:
+        """Set one work coordinate system offset (test control)."""
+        if wcs not in self._wcs_offsets:
+            raise ValueError(wcs)
+        self._wcs_offsets[wcs] = tuple(offset)
+        if wcs == self._active_wcs:
+            self._wco = tuple(offset)
 
     def fail_check_mode_off(self) -> None:
         """Make the next ``$C`` that would disable check mode fail."""
@@ -241,7 +260,23 @@ class FakeGrbl:
             lines = [f"${code}={value}" for code, value in self._settings.items()]
             return ("\r\n".join(lines) + "\r\nok\r\n").encode()
         if text == "$G":
-            return b"[GC:G0 G54 G17 G21 G90 G94 M0 M5 M9 T0 S0.0 F0.0]\r\nok\r\n"
+            return (
+                f"[GC:G0 {self._active_wcs} G17 G21 G90 G94 M0 M5 M9 T0 S0.0 F0.0]\r\n"
+                "ok\r\n"
+            ).encode()
+        if text == "$#":
+            lines = [
+                f"[{name}:{','.join(f'{v:.3f}' for v in self._wcs_offsets[name])}]"
+                for name in ("G54", "G55", "G56", "G57", "G58", "G59")
+            ]
+            lines.extend([
+                "[G28:0.000,0.000,0.000]",
+                "[G30:0.000,0.000,0.000]",
+                "[G92:0.000,0.000,0.000]",
+                "[TLO:0.000]",
+                "[PRB:0.000,0.000,0.000:0]",
+            ])
+            return ("\r\n".join(lines) + "\r\nok\r\n").encode()
         if text == "$":
             return (HELP_LINE + "\r\nok\r\n").encode()
         if text == "$H":
@@ -279,9 +314,16 @@ class FakeGrbl:
         return b"ok\r\n"
 
     def _apply_motion(self, text: str) -> None:
+        upper = text.upper()
+        # Track active WCS (modal). Match G54-G59 but not G59.1/G59.2/G59.3.
+        # Allow compact tokens like G90G55 while rejecting G59.1.
+        for m in re.finditer(r"(?<![A-Z.])G(5[4-9])(?![0-9.])", upper):
+            name = f"G{m.group(1)}"
+            if name in self._wcs_offsets:
+                self._active_wcs = name
+                self._wco = self._wcs_offsets[name]
         if self._check_mode:
             return
-        upper = text.upper()
         if not upper.startswith(("G0", "G1")):
             return
         self._state = "Run"

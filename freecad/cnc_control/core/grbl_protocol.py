@@ -50,6 +50,9 @@ CMD_SPINDLE_STOP = b"\x9e"
 CMD_FLOOD_COOLANT_TOGGLE = b"\xa0"
 CMD_MIST_COOLANT_TOGGLE = b"\xa1"
 
+WCS_NAMES = ("G54", "G55", "G56", "G57", "G58", "G59")
+
+
 # Named real-time commands accepted by the worker. Each value is one raw byte,
 # never queued behind a G-code line (commands.md).
 REALTIME_COMMANDS = {
@@ -173,6 +176,13 @@ class Feedback:
     kind: str
     text: str
 
+@dataclass(frozen=True)
+class GcodeState:
+    """Parsed $G parser state (active modes and WCS)."""
+
+    wcs: str  # G54..G59
+    raw: str
+
 
 @dataclass(frozen=True)
 class StartupLine:
@@ -192,6 +202,30 @@ class Unknown:
 def _floats(text: str) -> tuple[float, ...]:
     return tuple(float(part) for part in text.split(","))
 
+
+
+_WCS_RE = re.compile(r"(?<![A-Z.])G(5[4-9])(?![0-9.])")
+
+
+def parse_gcode_state(gc_text: str):
+    """Return the active WCS from a $G '[GC:...]' payload."""
+    match = _WCS_RE.search(gc_text)
+    if match is None:
+        return None
+    return GcodeState(wcs=f"G{match.group(1)}", raw=gc_text)
+
+
+def parse_wcs_offset(kind: str, text: str):
+    """Parse a $# coordinate-system line like [G54:x,y,z]."""
+    if kind not in WCS_NAMES:
+        return None
+    try:
+        values = _floats(text)
+    except ValueError:
+        return None
+    if len(values) < 3:
+        return None
+    return kind, tuple(values[:3])
 
 def _parse_status(inner: str) -> StatusReport:
     parts = inner.split("|")

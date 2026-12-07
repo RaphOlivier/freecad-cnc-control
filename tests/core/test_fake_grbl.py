@@ -159,3 +159,46 @@ def test_check_mode():
         assert client.read_line().startswith("<Idle|")  # no motion in check mode
     finally:
         stop.set()
+
+
+def test_hash_reports_work_coordinate_offsets():
+    _fake, client, stop = make_conversation()
+    try:
+        assert client.read_line() == "Grbl 1.1h ['$' for help]"
+        client.write_line("$#")
+        lines = []
+        while True:
+            line = client.read_line()
+            lines.append(line)
+            if line == "ok":
+                break
+        assert "[G54:0.000,0.000,0.000]" in lines
+        assert "[G59:0.000,0.000,0.000]" in lines
+        assert "[TLO:0.000]" in lines
+    finally:
+        stop.set()
+
+
+def test_gcode_state_reports_active_wcs():
+    _fake, client, stop = make_conversation()
+    try:
+        assert client.read_line() == "Grbl 1.1h ['$' for help]"
+        client.write_line("G55")
+        assert client.read_line() == "ok"
+        client.write_line("$G")
+        assert client.read_line() == "[GC:G0 G55 G17 G21 G90 G94 M0 M5 M9 T0 S0.0 F0.0]"
+        assert client.read_line() == "ok"
+    finally:
+        stop.set()
+
+def test_compact_wcs_word_updates_active_state():
+    _fake, client, stop = make_conversation()
+    try:
+        assert client.read_line() == "Grbl 1.1h ['$' for help]"
+        client.write_line("G90G55")
+        assert client.read_line() == "ok"
+        client.write_line("$G")
+        assert client.read_line() == "[GC:G0 G55 G17 G21 G90 G94 M0 M5 M9 T0 S0.0 F0.0]"
+        assert client.read_line() == "ok"
+    finally:
+        stop.set()

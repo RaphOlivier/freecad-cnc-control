@@ -2,6 +2,7 @@
 
 import time
 
+from freecad.cnc_control.testing.fake_grbl import FakeGrbl
 from tests.core.test_worker import Backend, Session
 
 
@@ -167,6 +168,156 @@ def test_injected_system_line_is_never_streamed():
     finally:
         backend.cleanup()
         session.shutdown()
+
+def test_worker_preflight_uses_selected_wcs_offset():
+    backend = Backend()
+    backend.fake.set_wcs_offset("G55", (190.0, 0.0, 0.0))
+    session = Session({"memory": backend.factory})
+    try:
+        connect(session)
+        session.submit(
+            {"cmd": "preflight", "params": {"lines": ["G21 G90 G55", "G1 X20 F100"]}}
+        )
+        event = session.wait_event("preflight")
+        assert event is not None
+        assert event["accepted"] is False
+        assert event["work_offset"] == [190.0, 0.0, 0.0]
+        assert any("G55" in reason for reason in event["reasons"])
+    finally:
+        backend.cleanup()
+        session.shutdown()
+
+
+def test_worker_preflight_accepts_g55_when_its_offset_is_in_bounds():
+    backend = Backend()
+    backend.fake.set_wcs_offset("G55", (10.0, 0.0, 0.0))
+    session = Session({"memory": backend.factory})
+    try:
+        connect(session)
+        session.submit(
+            {"cmd": "preflight", "params": {"lines": ["G21 G90 G55", "G1 X20 F100"]}}
+        )
+        event = session.wait_event("preflight")
+        assert event is not None
+        assert event["accepted"] is True
+    finally:
+        backend.cleanup()
+        session.shutdown()
+
+def test_worker_preflight_uses_active_wcs_when_program_has_no_wcs_word():
+    backend = Backend()
+    # Machine is active in G55 with an offset that would push X20 out of range.
+    backend.fake.set_wcs_offset("G55", (190.0, 0.0, 0.0))
+    backend.fake.set_wcs_offset("G54", (0.0, 0.0, 0.0))
+    session = Session({"memory": backend.factory})
+    try:
+        connect(session)
+        session.submit({"cmd": "send", "params": {"line": "G55"}})
+        assert session.wait_event("response") is not None
+        session.submit(
+            {"cmd": "preflight", "params": {"lines": ["G21 G90", "G1 X20 F100"]}}
+        )
+        event = session.wait_event("preflight")
+        assert event is not None
+        assert event["accepted"] is False
+        assert event["work_offset"] == [190.0, 0.0, 0.0]
+        assert any("G55" in reason for reason in event["reasons"])
+    finally:
+        backend.cleanup()
+        session.shutdown()
+
+
+def test_worker_preflight_uses_g54_offset_when_program_switches_from_g55():
+    backend = Backend()
+    # Active WCS is G55, but the program explicitly selects G54 before motion.
+    backend.fake.set_wcs_offset("G55", (190.0, 0.0, 0.0))
+    backend.fake.set_wcs_offset("G54", (0.0, 0.0, 0.0))
+    session = Session({"memory": backend.factory})
+    try:
+        connect(session)
+        session.submit({"cmd": "send", "params": {"line": "G55"}})
+        assert session.wait_event("response") is not None
+        session.submit(
+            {"cmd": "preflight", "params": {"lines": ["G21 G90 G54", "G1 X20 F100"]}}
+        )
+        event = session.wait_event("preflight")
+        assert event is not None
+        assert event["accepted"] is True
+        assert event["work_offset"] == [0.0, 0.0, 0.0]
+    finally:
+        backend.cleanup()
+        session.shutdown()
+
+def test_worker_preflight_refuses_when_hash_offsets_unavailable_for_non_active_wcs():
+    class NoHashFakeGrbl(FakeGrbl):
+        def _handle_line(self, text):
+            if text.strip() == "$#":
+                return b"error:3\r\n"
+            return super()._handle_line(text)
+
+    backend = Backend()
+    backend.fake = NoHashFakeGrbl()
+    backend.fake.set_wcs_offset("G55", (0.0, 0.0, 0.0))
+    session = Session({"memory": backend.factory})
+    try:
+        connect(session)
+        session.submit(
+            {"cmd": "preflight", "params": {"lines": ["G21 G90 G55", "G1 X20 F100"]}}
+        )
+        event = session.wait_event("error")
+        assert event is not None
+        assert event["code"] == "preflight_unavailable"
+    finally:
+        backend.cleanup()
+        session.shutdown()
+
+
+def test_worker_preflight_falls_back_to_status_offset_when_hash_unavailable():
+    class NoHashFakeGrbl(FakeGrbl):
+        def _handle_line(self, text):
+            if text.strip() == "$#":
+                return b"error:3\r\n"
+            return super()._handle_line(text)
+
+    backend = Backend()
+    backend.fake = NoHashFakeGrbl()
+    backend.fake.set_work_offset((190.0, 0.0, 0.0), wcs="G54")
+    session = Session({"memory": backend.factory})
+    try:
+        connect(session)
+        session.submit(
+            {"cmd": "preflight", "params": {"lines": ["G21 G90", "G1 X20 F100"]}}
+        )
+        event = session.wait_event("preflight")
+        assert event is not None
+        assert event["accepted"] is False
+        assert event["work_offset"] == [190.0, 0.0, 0.0]
+    finally:
+        backend.cleanup()
+        session.shutdown()
+
+def test_worker_preflight_refuses_when_gcode_state_unavailable():
+    class NoGStateFakeGrbl(FakeGrbl):
+        def _handle_line(self, text):
+            if text.strip() == "$G":
+                return b"error:3\r\n"
+            return super()._handle_line(text)
+
+    backend = Backend()
+    backend.fake = NoGStateFakeGrbl()
+    session = Session({"memory": backend.factory})
+    try:
+        connect(session)
+        session.submit(
+            {"cmd": "preflight", "params": {"lines": ["G21 G90", "G1 X20 F100"]}}
+        )
+        event = session.wait_event("error")
+        assert event is not None
+        assert event["code"] == "preflight_unavailable"
+    finally:
+        backend.cleanup()
+        session.shutdown()
+
 
 
 def test_early_cancel_is_latched_until_the_stream_starts():

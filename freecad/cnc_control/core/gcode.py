@@ -38,11 +38,11 @@ _WORD_RE = re.compile(
 _MOTION_CODES = {0: "G0", 1: "G1", 2: "G2", 3: "G3"}
 _PLANE_AXES = {17: (0, 1), 18: (0, 2), 19: (1, 2)}
 _UNSUPPORTED_G = {10, 28, 30, 43, 53, 92}  # offsets, homing moves, probing setup
-# G55..G59 switch the work coordinate system after preflight read the active
-# offset, so the checked bounds would no longer apply. G54 is accepted on the
-# documented assumption that it is the active system; full G54..G59 support
-# needs $G/$# parsing and is tracked separately.
-_WCS_SWITCH_G = frozenset({55, 56, 57, 58, 59})
+# GRBL 1.1 supports G54-G59. G59.1/G59.2/G59.3 are not supported by GRBL and
+# are refused. Selecting a supported WCS is modal; preflight checks bounds
+# against that WCS's offset (read from $#) rather than assuming G54.
+_WCS_CODES = {54: "G54", 55: "G55", 56: "G56", 57: "G57", 58: "G58", 59: "G59"}
+_UNSUPPORTED_WCS = {59.1, 59.2, 59.3}
 
 # GRBL 1.1 line buffer: 80 bytes, i.e. at most 79 characters once comments and
 # whitespace are removed (longer lines answer error:11).
@@ -73,6 +73,7 @@ class Segment:
     points: tuple[tuple[float, float, float], ...]
     feed: float | None
     operation: str | None
+    wcs: str = "G54"
 
     @property
     def start(self) -> tuple[float, float, float]:
@@ -95,6 +96,9 @@ class GcodeAnalysis:
     unsupported_motion: bool = False
     units: str = "mm"
     command_count: int = 0
+    start_wcs: str = "G54"
+    end_wcs: str = "G54"
+    wcs_switches: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -137,12 +141,14 @@ def _scaled(words: dict[str, float], letters: str, scale: float) -> dict[str, fl
 
 def _is_unsupported_g(value: float) -> bool:
     """True for commands that can change machine state outside our model."""
-    integer = math.floor(value)
-    return (
-        integer in _UNSUPPORTED_G
-        or integer in _WCS_SWITCH_G
-        or integer == 38  # G38.x probing cycles
-    )
+    integer = int(value) if value.is_integer() else None
+    if integer in _UNSUPPORTED_G:
+        return True
+    # G38.x probing cycles and G43.1 dynamic TLO use decimal forms.
+    if 38.0 <= value < 39.0 or 43.0 <= value < 44.0:
+        return True
+    # G59.1-G59.3 are not supported by GRBL 1.1.
+    return value in _UNSUPPORTED_WCS
 
 
 def sanitize_line(text: str) -> str:
@@ -319,7 +325,7 @@ def _extend(bounds: Bounds | None, points: Iterable[tuple[float, float, float]])
     return Bounds(tuple(minimum), tuple(maximum))
 
 
-def analyze(lines: Iterable[str]) -> GcodeAnalysis:
+def analyze(lines: Iterable[str], initial_wcs: str = "G54") -> GcodeAnalysis:
     """Analyse raw G-code lines into bounds, segments and a line map."""
     result = GcodeAnalysis()
     current = (0.0, 0.0, 0.0)
@@ -328,6 +334,9 @@ def analyze(lines: Iterable[str]) -> GcodeAnalysis:
     plane = 17
     scale = 1.0
     operation: str | None = None
+    wcs = initial_wcs if initial_wcs in _WCS_CODES.values() else "G54"
+    result.start_wcs = wcs
+    result.end_wcs = wcs
 
     for line_number, raw_line in enumerate(lines, start=1):
         code, comment_operation = _strip_comments(raw_line)
@@ -345,11 +354,10 @@ def analyze(lines: Iterable[str]) -> GcodeAnalysis:
             if _is_unsupported_g(value):
                 unsupported = True
                 result.unsupported_motion = True
-                if math.floor(value) in _WCS_SWITCH_G:
+                if value in _UNSUPPORTED_WCS:
                     result.warnings.append(
-                        f"line {line_number}: G{value:g} selects another work "
-                        "coordinate system; the checked work offset would no "
-                        "longer apply"
+                        f"line {line_number}: G{value:g} selects a work coordinate "
+                        "system not supported by GRBL 1.1"
                     )
                 else:
                     result.warnings.append(
@@ -370,6 +378,11 @@ def analyze(lines: Iterable[str]) -> GcodeAnalysis:
                 absolute = False
             elif integer in _PLANE_AXES:
                 plane = integer
+            elif integer in _WCS_CODES:
+                wcs = _WCS_CODES[integer]
+                if not result.segments:
+                    # Before any motion, the active WCS defines the start.
+                    result.start_wcs = wcs
 
         axes = _scaled(words, "XYZIJKR", scale)
         feed = words["F"] * scale if "F" in words else None
@@ -414,10 +427,21 @@ def analyze(lines: Iterable[str]) -> GcodeAnalysis:
                 points=points,
                 feed=feed,
                 operation=operation,
+                wcs=wcs,
             )
         )
         result.line_segments.setdefault(line_number, []).append(index)
         result.bounds = _extend(result.bounds, bounds_points)
         current = target
+
+    result.end_wcs = wcs
+    # Record which WCS values actually appeared (including the initial one).
+    seen = [result.start_wcs]
+    for seg in result.segments:
+        if seg.wcs not in seen:
+            seen.append(seg.wcs)
+    if wcs not in seen:
+        seen.append(wcs)
+    result.wcs_switches = seen
 
     return result

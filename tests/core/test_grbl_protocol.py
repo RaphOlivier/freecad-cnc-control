@@ -110,3 +110,18 @@ def test_named_overrides_are_realtime_commands():
     assert gp.REALTIME_COMMANDS["rapid_set_50"] == b"\x96"
     assert gp.REALTIME_COMMANDS["spindle_set_100"] == b"\x99"
     assert len(gp.ALL_REALTIME_BYTES) == len(gp.REALTIME_COMMANDS)
+
+def test_parse_gcode_state_reports_active_wcs():
+    state = gp.parse_gcode_state("G0 G55 G17 G21 G90 G94 M5 M9 T0 F0 S0")
+    assert state is not None
+    assert state.wcs == "G55"
+
+
+def test_parse_wcs_offset_reads_g54():
+    parsed = gp.parse_wcs_offset("G54", "1.000,2.000,-3.000")
+    assert parsed == ("G54", (1.0, 2.0, -3.0))
+    assert gp.parse_wcs_offset("G28", "0,0,0") is None
+
+def test_parse_gcode_state_ignores_unsupported_g59_1():
+    # G59.1 is not a GRBL 1.1 WCS; it must not be mistaken for G59.
+    assert gp.parse_gcode_state("G0 G59.1 G17 G21 G90 G94 M5 M9 T0 F0 S0") is None

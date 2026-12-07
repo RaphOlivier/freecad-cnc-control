@@ -10,6 +10,7 @@ from freecad.cnc_control.core.grbl_protocol import (
     REALTIME_COMMANDS,
     Alarm,
     Error,
+    Feedback,
     Ok,
     Setting,
     StatusReport,
@@ -127,6 +128,42 @@ class GrblConnection:
                 for machine, work in zip(status.mpos[:3], status.wpos[:3])
             )
         return None
+
+    def read_work_offsets(self, timeout: float = 10.0) -> dict[str, tuple[float, float, float]]:
+        """Read $# coordinate system offsets (G54-G59, G28, G30, G92, TLO, PRB)."""
+        from freecad.cnc_control.core.grbl_protocol import parse_wcs_offset
+        self._transport.write_line("$#")
+        offsets: dict[str, tuple[float, float, float]] = {}
+        while True:
+            line = self._transport.read_line(timeout=timeout)
+            if line is None:
+                raise ConnectionError("transport closed while reading $# offsets")
+            parsed = parse_line(line)
+            if isinstance(parsed, Feedback):
+                item = parse_wcs_offset(parsed.kind, parsed.text)
+                if item is not None:
+                    offsets[item[0]] = item[1]
+            elif isinstance(parsed, (Ok, Error, Alarm)):
+                if isinstance(parsed, Ok):
+                    return offsets
+                raise ConnectionError(f"$# rejected: {parsed}")
+
+    def read_gcode_state(self, timeout: float = 5.0):
+        """Read $G parser state and return the active WCS (e.g. 'G54')."""
+        from freecad.cnc_control.core.grbl_protocol import parse_gcode_state
+        self._transport.write_line("$G")
+        state = None
+        while True:
+            line = self._transport.read_line(timeout=timeout)
+            if line is None:
+                raise ConnectionError("transport closed while reading $G")
+            parsed = parse_line(line)
+            if isinstance(parsed, Feedback) and parsed.kind == "GC":
+                state = parse_gcode_state(parsed.text)
+            elif isinstance(parsed, (Ok, Error, Alarm)):
+                if isinstance(parsed, Ok):
+                    return state
+                raise ConnectionError(f"$G rejected: {parsed}")
 
     def read_settings(self, timeout: float = 10.0) -> dict[str, float]:
         """Read ``$$`` settings as a code-to-value mapping."""

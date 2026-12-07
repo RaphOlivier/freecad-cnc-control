@@ -40,6 +40,18 @@ def _serve(grbl, received, first_reply=None, cut_after=None):
             if line == b"$$":
                 grbl.write(b"$130=300\n$131=300\n$132=100\nok\n")
                 continue
+            if line == b"$G":
+                grbl.write(b"[GC:G0 G54 G17 G21 G90 G94 M0 M5 M9 T0 S0.0 F0.0]\nok\n")
+                continue
+            if line == b"$#":
+                grbl.write(
+                    b"[G54:0.000,0.000,0.000]\n[G55:0.000,0.000,0.000]\n"
+                    b"[G56:0.000,0.000,0.000]\n[G57:0.000,0.000,0.000]\n"
+                    b"[G58:0.000,0.000,0.000]\n[G59:0.000,0.000,0.000]\n"
+                    b"[G28:0.000,0.000,0.000]\n[G30:0.000,0.000,0.000]\n"
+                    b"[G92:0.000,0.000,0.000]\n[TLO:0.000]\n[PRB:0.000,0.000,0.000:0]\nok\n"
+                )
+                continue
             count += 1
             received.append(line.decode())
             if cut_after is not None and count > cut_after:
@@ -216,18 +228,55 @@ def test_machine_limits_read_the_homing_setting():
     assert MachineLimits.from_settings(values).homing_enabled is False
 
 
-# --- bug 4: work coordinate system switch -----------------------------------
+# --- bug 4 / F7: work coordinate systems ------------------------------------
 
 
-@pytest.mark.parametrize("code", ["G55", "G56", "G57", "G58", "G59", "G59.1"])
-def test_switching_work_coordinate_system_is_refused(code):
-    # Preflight checks bounds with the currently active work offset. A program
-    # that selects another coordinate system would move against an offset that
-    # was never checked, so it is refused until $G/$# handling exists.
+@pytest.mark.parametrize("code", ["G55", "G56", "G57", "G58", "G59"])
+def test_switching_work_coordinate_system_is_checked_with_its_offset(code):
+    # G54-G59 are supported: preflight uses the offset reported for the active
+    # WCS (from $#). Here G55 has a large offset that pushes the move out.
     analysis = analyze(["G90", "G54", "G1 X0 F100", code, "G1 X10"])
+    offsets = {name: ZERO for name in ("G54", "G55", "G56", "G57", "G58", "G59")}
+    offsets[code] = (500.0, 0.0, 0.0)
+    result = check_job(
+        analysis,
+        MachineLimits((300.0, 300.0, 100.0)),
+        work_offset=ZERO,
+        wcs_offsets=offsets,
+    )
+    assert not result.accepted
+    assert any("X" in reason and code in reason for reason in result.reasons)
+
+
+@pytest.mark.parametrize("code", ["G55", "G56", "G57", "G58", "G59"])
+def test_switching_work_coordinate_system_is_accepted_when_in_bounds(code):
+    analysis = analyze(["G90", "G54", "G1 X0 F100", code, "G1 X10"])
+    offsets = {name: ZERO for name in ("G54", "G55", "G56", "G57", "G58", "G59")}
+    result = check_job(
+        analysis,
+        MachineLimits((300.0, 300.0, 100.0)),
+        work_offset=ZERO,
+        wcs_offsets=offsets,
+    )
+    assert result.accepted
+
+
+def test_non_g54_wcs_is_refused_when_its_offset_is_unknown():
+    # Without $# offsets and no per-WCS status mapping, the offset for G55 is
+    # unknown, so preflight must refuse rather than guess.
+    analysis = analyze(["G90", "G55", "G1 X10 F100"])
     result = check_job(analysis, MachineLimits((300.0, 300.0, 100.0)), work_offset=ZERO)
     assert not result.accepted
-    assert any(code in w and "work coordinate system" in w for w in result.warnings)
+    assert any("G55" in reason and "unavailable" in reason for reason in result.reasons)
+
+
+@pytest.mark.parametrize("code", ["G59.1", "G59.2", "G59.3"])
+def test_extended_work_coordinate_system_is_refused(code):
+    analysis = analyze(["G90", code, "G1 X10 F100"])
+    result = check_job(analysis, MachineLimits((300.0, 300.0, 100.0)), work_offset=ZERO)
+    assert not result.accepted
+    assert result.analysis is not None
+    assert result.analysis.unsupported_motion
 
 
 def test_g54_alone_is_still_accepted():
@@ -277,6 +326,16 @@ def test_worker_reports_stream_done_when_the_link_dies_mid_stream():
                 raw, _, buffer = buffer.partition(b"\n")
                 if raw == b"$$":
                     grbl.write(b"$130=300\n$131=300\n$132=100\nok\n")
+                elif raw == b"$G":
+                    grbl.write(b"[GC:G0 G54 G17 G21 G90 G94 M0 M5 M9 T0 S0.0 F0.0]\nok\n")
+                elif raw == b"$#":
+                    grbl.write(
+                        b"[G54:0.000,0.000,0.000]\n[G55:0.000,0.000,0.000]\n"
+                        b"[G56:0.000,0.000,0.000]\n[G57:0.000,0.000,0.000]\n"
+                        b"[G58:0.000,0.000,0.000]\n[G59:0.000,0.000,0.000]\n"
+                        b"[G28:0.000,0.000,0.000]\n[G30:0.000,0.000,0.000]\n"
+                        b"[G92:0.000,0.000,0.000]\n[TLO:0.000]\n[PRB:0.000,0.000,0.000:0]\nok\n"
+                    )
                 elif raw.startswith(b"G"):
                     grbl.close()  # cable pulled: the next write will raise
                     return

@@ -128,3 +128,25 @@ def test_empty_program_has_no_bounds():
     assert analysis.bounds is None
     assert analysis.segments == []
     assert analysis.command_count == 0
+
+
+def test_g54_to_g59_are_tracked_as_modal_wcs():
+    analysis = analyze(["G90", "G55", "G1 X10 F100", "G56", "G1 X20"])
+    assert analysis.start_wcs == "G55"
+    assert analysis.end_wcs == "G56"
+    assert [seg.wcs for seg in analysis.segments] == ["G55", "G56"]
+    assert "G55" in analysis.wcs_switches
+    assert "G56" in analysis.wcs_switches
+
+
+def test_g59_1_is_unsupported():
+    analysis = analyze(["G90", "G59.1", "G1 X10 F100"])
+    assert analysis.unsupported_motion is True
+    assert any("G59.1" in warning for warning in analysis.warnings)
+
+
+def test_initial_wcs_is_used_when_program_has_no_wcs_word():
+    analysis = analyze(["G90", "G1 X10 F100"], initial_wcs="G55")
+    assert analysis.start_wcs == "G55"
+    assert analysis.end_wcs == "G55"
+    assert analysis.segments[0].wcs == "G55"

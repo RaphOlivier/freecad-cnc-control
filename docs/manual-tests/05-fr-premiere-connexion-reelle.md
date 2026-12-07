@@ -140,9 +140,10 @@ comme un simple bouton de cette liste.
 
 - Pas de programme G-code, pas de job FAO, pas de broche, pas de palpage, pas
   de macro.
-- Un programme qui sélectionne `G55`–`G59` est **refusé** par le pré-vol tant
-  que `$G` / `$#` ne sont pas lus. C’est volontaire : les bornes seraient
-  vérifiées avec un décalage qui n’est pas celui du programme.
+- Un programme qui sélectionne `G55`–`G59` n’est accepté que si le pré-vol a
+  pu lire l’état `$G` et les décalages `$#` correspondants. S’ils sont
+  indisponibles, le programme est refusé : les bornes ne doivent jamais être
+  vérifiées avec un décalage supposé.
 - Pas de modification de `$$`, de `$22` ou des pas/mm dans cette séance.
 
 ## Rapport à renvoyer

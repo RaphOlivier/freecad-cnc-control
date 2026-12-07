@@ -133,11 +133,48 @@ def validate_job_lines(lines: Iterable[str], clean: bool = False) -> list[str]:
     return reasons
 
 
+def _offset_for_wcs(
+    wcs: str,
+    work_offset: tuple[float, float, float] | None,
+    wcs_offsets: dict[str, tuple[float, float, float]] | None,
+) -> tuple[float, float, float] | None:
+    if wcs_offsets is not None:
+        return wcs_offsets.get(wcs)
+    # Legacy path: a single reported offset is only known to match G54.
+    if wcs == "G54":
+        return work_offset
+    return None
+
+
+def _check_extent(
+    reasons: list[str],
+    label: str,
+    minimum: float,
+    maximum: float,
+    travel: float,
+    homed: bool,
+    axis: str,
+) -> None:
+    if homed:
+        if minimum < -travel - _TOLERANCE_MM or maximum > _TOLERANCE_MM:
+            reasons.append(
+                f"{axis} machine position {minimum:.3f}..{maximum:.3f} mm "
+                f"is outside the homed range -{travel:.3f}..0 mm{label}"
+            )
+    else:
+        extent = max(abs(minimum), abs(maximum))
+        if extent > travel + _TOLERANCE_MM:
+            reasons.append(
+                f"{axis} travel {extent:.3f} mm exceeds {travel:.3f} mm{label}"
+            )
+
+
 def check_job(
     analysis: GcodeAnalysis,
     limits: MachineLimits | None,
     require_confirmation: bool = True,
     work_offset: tuple[float, float, float] | None = None,
+    wcs_offsets: dict[str, tuple[float, float, float]] | None = None,
 ) -> PreflightResult:
     """Refuse unsafe programs; never authorise a real run by itself."""
     reasons: list[str] = []
@@ -149,27 +186,46 @@ def check_job(
         reasons.append("the program contains unanalysed motion-changing commands")
     if limits is None:
         reasons.append("machine travel is unavailable ($$ $130..$132)")
-    if work_offset is None:
-        reasons.append("work offset is unavailable from the status report")
 
-    if analysis.bounds is not None and limits is not None and work_offset is not None:
-        for index, axis in enumerate("XYZ"):
-            minimum = analysis.bounds.minimum[index] + work_offset[index]
-            maximum = analysis.bounds.maximum[index] + work_offset[index]
-            travel = limits.travel[index]
-            if limits.homing_enabled:
-                # GRBL 1.1 homed machine space is [-travel, 0] on every axis.
-                if minimum < -travel - _TOLERANCE_MM or maximum > _TOLERANCE_MM:
-                    reasons.append(
-                        f"{axis} machine position {minimum:.3f}..{maximum:.3f} mm "
-                        f"is outside the homed range -{travel:.3f}..0 mm"
-                    )
-            else:
-                extent = max(abs(minimum), abs(maximum))
-                if extent > travel + _TOLERANCE_MM:
-                    reasons.append(
-                        f"{axis} travel {extent:.3f} mm exceeds {travel:.3f} mm"
-                    )
+    # Determine which offsets we need.
+    needed_wcs = sorted({seg.wcs for seg in analysis.segments} or {analysis.start_wcs})
+    missing_wcs = [
+        name for name in needed_wcs
+        if _offset_for_wcs(name, work_offset, wcs_offsets) is None
+    ]
+    if missing_wcs:
+        if wcs_offsets is None and any(name != "G54" for name in missing_wcs):
+            reasons.append(
+                "work offset is unavailable for "
+                + ", ".join(missing_wcs)
+                + " (read $# offsets before using non-G54 work systems)"
+            )
+        else:
+            reasons.append(
+                "work offset is unavailable for " + ", ".join(missing_wcs)
+            )
+
+    if analysis.segments and limits is not None and not missing_wcs:
+        # Check each segment's extent in machine space using its own WCS offset.
+        by_wcs: dict[str, list] = {}
+        for seg in analysis.segments:
+            by_wcs.setdefault(seg.wcs, []).append(seg)
+        for wcs_name in sorted(by_wcs):
+            offset = _offset_for_wcs(wcs_name, work_offset, wcs_offsets)
+            assert offset is not None
+            label = f" in {wcs_name}" if len(by_wcs) > 1 or wcs_name != "G54" else ""
+            mins = [float("inf")] * 3
+            maxs = [float("-inf")] * 3
+            for seg in by_wcs[wcs_name]:
+                for point in seg.points:
+                    for i, value in enumerate(point):
+                        mins[i] = min(mins[i], value)
+                        maxs[i] = max(maxs[i], value)
+            for index, axis in enumerate("XYZ"):
+                minimum = mins[index] + offset[index]
+                maximum = maxs[index] + offset[index]
+                _check_extent(reasons, label, minimum, maximum,
+                              limits.travel[index], limits.homing_enabled, axis)
         if not limits.homing_enabled:
             warnings.append(
                 "homing is disabled ($22=0): the machine position is not "
@@ -177,6 +233,9 @@ def check_job(
             )
 
     accepted = not reasons
+    reported_offset = work_offset
+    if wcs_offsets:
+        reported_offset = wcs_offsets.get(analysis.start_wcs, work_offset)
     return PreflightResult(
         accepted=accepted,
         reasons=reasons,
@@ -185,5 +244,5 @@ def check_job(
         suggest_check_mode=accepted,
         analysis=analysis,
         limits=limits,
-        work_offset=work_offset,
+        work_offset=reported_offset,
     )

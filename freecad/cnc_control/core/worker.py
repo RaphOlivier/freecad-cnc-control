@@ -364,14 +364,50 @@ class Worker:
         if reasons:
             self.emit_error("invalid_job_lines", reasons=reasons)
             return None
-        analysis = analyze(lines)
         try:
             settings = self._connection.read_settings(
                 timeout=params.get("timeout") or 10.0
             )
-            offset = self._connection.work_offset(
+            status_offset = self._connection.work_offset(
                 timeout=params.get("status_timeout") or 2.0
             )
+            # Read active WCS so analysis starts from the real modal state.
+            active_wcs = "G54"
+            try:
+                state = self._connection.read_gcode_state(
+                    timeout=params.get("status_timeout") or 2.0
+                )
+            except (TimeoutError, ConnectionError, ResponseDesync) as exc:
+                self.emit_error("preflight_unavailable", message=str(exc))
+                return None
+            if state is None:
+                self.emit_error(
+                    "preflight_unavailable",
+                    message="could not read $G parser state",
+                )
+                return None
+            active_wcs = state.wcs
+            analysis = analyze(lines, initial_wcs=active_wcs)
+            wcs_offsets = None
+            try:
+                wcs_offsets = self._connection.read_work_offsets(
+                    timeout=params.get("status_timeout") or 5.0
+                )
+            except (TimeoutError, ConnectionError, ResponseDesync) as exc:
+                # Fall back only when every referenced WCS is the active one and
+                # we have its status offset. Other WCS offsets cannot be guessed.
+                if (
+                    status_offset is not None
+                    and analysis.wcs_switches
+                    and all(name == active_wcs for name in analysis.wcs_switches)
+                ):
+                    wcs_offsets = {active_wcs: status_offset}
+                else:
+                    self.emit_error("preflight_unavailable", message=str(exc))
+                    return None
+            # The status WCO belongs to the active WCS, not necessarily G54.
+            if wcs_offsets is None and status_offset is not None:
+                wcs_offsets = {active_wcs: status_offset}
         except (TimeoutError, ConnectionError, ResponseDesync) as exc:
             self.emit_error("preflight_unavailable", message=str(exc))
             return None
@@ -380,7 +416,8 @@ class Worker:
             analysis,
             limits,
             require_confirmation=require_confirmation,
-            work_offset=offset,
+            work_offset=status_offset,
+            wcs_offsets=wcs_offsets,
         )
         return (clean, tuple(lines)), result
 

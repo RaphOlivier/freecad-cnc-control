@@ -41,6 +41,16 @@ class _Rig:
                     text, line = line.decode().strip(), b""
                     if text == "$$":
                         grbl.write(b"$130=300\n$131=300\n$132=100\nok\n")
+                    elif text == "$G":
+                        grbl.write(b"[GC:G0 G54 G17 G21 G90 G94 M0 M5 M9 T0 S0.0 F0.0]\nok\n")
+                    elif text == "$#":
+                        grbl.write(
+                            b"[G54:0.000,0.000,0.000]\n[G55:0.000,0.000,0.000]\n"
+                            b"[G56:0.000,0.000,0.000]\n[G57:0.000,0.000,0.000]\n"
+                            b"[G58:0.000,0.000,0.000]\n[G59:0.000,0.000,0.000]\n"
+                            b"[G28:0.000,0.000,0.000]\n[G30:0.000,0.000,0.000]\n"
+                            b"[G92:0.000,0.000,0.000]\n[TLO:0.000]\n[PRB:0.000,0.000,0.000:0]\nok\n"
+                        )
                     elif text.startswith("$") or not text:
                         grbl.write(b"ok\n")
                     else:
