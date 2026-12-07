@@ -241,6 +241,7 @@ def test_status_event_updates_labels(qapp):
 
 def test_jog_button_sends_one_explicit_step(qapp):
     panel, bridge = make_panel(qapp)
+    panel.on_event({"event": "connected", "version": "1.1h"})
     panel.step_spin.setValue(2.5)
     panel.feed_spin.setValue(200)
     panel.jog_buttons[("X", 1)].click()
@@ -253,16 +254,19 @@ def test_jog_button_sends_one_explicit_step(qapp):
 
 def test_realtime_buttons_send_out_of_band_commands(qapp):
     panel, bridge = make_panel(qapp)
-    panel.hold_button.click()
+    panel.on_event({"event": "connected", "version": "1.1h"})  # Idle
     panel.play_button.click()
+    panel.on_event({"event": "status", "state": "Run"})
+    panel.hold_button.click()
     panel.pause_button.click()
     panel.spindle_stop_button.click()
     panel.reset_button.click()
+    panel.on_event({"event": "status", "state": "Jog"})
     panel.jog_cancel_button.click()
 
     assert bridge.realtime_commands == [
-        "hold",
         "resume",
+        "hold",
         "hold",
         "spindle_stop",
         "spindle_stop",
@@ -276,6 +280,7 @@ def test_realtime_buttons_send_out_of_band_commands(qapp):
 def test_stop_program_only_resets_without_motion(qapp):
     """Stop program resets, stops spindle, cancels jog, and never queues motion."""
     panel, bridge = make_panel(qapp)
+    panel.on_event({"event": "connected", "version": "1.1h"})
 
     panel.reset_button.click()
 
@@ -285,6 +290,8 @@ def test_stop_program_only_resets_without_motion(qapp):
 
 def test_override_buttons_send_named_realtime_bytes(qapp):
     panel, bridge = make_panel(qapp)
+    panel.on_event({"event": "connected", "version": "1.1h"})
+    panel.on_event({"event": "status", "state": "Run"})
 
     panel.override_buttons["feed_increase_10"].click()
     panel.override_buttons["rapid_set_50"].click()
