@@ -37,6 +37,19 @@ def make_panel(qapp, developer_mode=True):
     panel = CncControlPanel(bridge, developer_mode=developer_mode)
     return panel, bridge
 
+def test_fresh_panel_applies_disconnected_state(qapp):
+    panel, _bridge = make_panel(qapp)
+    # Only actions allowed while disconnected with no job loaded should be enabled.
+    assert panel.connect_button.isEnabled()
+    assert not panel.disconnect_button.isEnabled()
+    assert not panel.hold_button.isEnabled()
+    assert not panel.unlock_button.isEnabled()
+    assert not panel.home_button.isEnabled()
+    assert not panel.preflight_button.isEnabled()
+    assert not panel.start_job_button.isEnabled()
+    assert panel.load_job_button.isEnabled()
+    assert panel.load_file_button.isEnabled()
+
 
 class FakeClipboard:
     """Minimal QClipboard stand-in for headless copy tests."""

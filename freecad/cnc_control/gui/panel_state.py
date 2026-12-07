@@ -121,6 +121,8 @@ def apply_state_model(panel) -> None:
         panel.write_settings_button.setEnabled(is_allowed(state, "settings_write"))
     if hasattr(panel, "mdi_send_button"):
         panel.mdi_send_button.setEnabled(is_allowed(state, "mdi"))
+    if hasattr(panel, "console_send_button"):
+        panel.console_send_button.setEnabled(is_allowed(state, "console_send"))
 
 
 def set_job_actions_enabled(panel, enabled: bool) -> None:

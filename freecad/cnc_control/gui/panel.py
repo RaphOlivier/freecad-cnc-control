@@ -98,6 +98,7 @@ class CncControlPanel(QtWidgets.QWidget):
         self._apply_preferences_to_ui()
         self._connect_signals()
         self._on_transport_changed()
+        self._apply_state_model()
 
     # --- UI construction --------------------------------------------------
 
