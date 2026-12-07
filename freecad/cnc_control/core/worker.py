@@ -201,6 +201,7 @@ class Worker:
             "connect": self._handle_connect,
             "disconnect": self._handle_disconnect,
             "send": self._handle_send,
+            "send_line": self._handle_send,  # alias used by GUI actions
             "jog": self._handle_jog,
             "status": self._handle_status,
             "settings": self._handle_settings,

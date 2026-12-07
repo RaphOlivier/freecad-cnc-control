@@ -128,6 +128,23 @@ def test_send_and_response_ok():
         session.shutdown()
 
 
+def test_send_line_alias_for_gui_actions():
+    backend = Backend()
+    session = Session({"memory": backend.factory})
+    try:
+        session.submit({"cmd": "connect", "params": {"kind": "memory"}})
+        session.wait_event("connected")
+        # GUI actions historically emitted this command name.
+        session.submit({"cmd": "send_line", "params": {"line": "G0 X1"}})
+        event = session.wait_event("response")
+        assert event is not None
+        assert event["kind"] == "ok"
+        assert not any(e.get("code") == "unknown_command" for e in session.events)
+    finally:
+        backend.cleanup()
+        session.shutdown()
+
+
 def test_send_error_injected():
     backend = Backend()
     session = Session({"memory": backend.factory})

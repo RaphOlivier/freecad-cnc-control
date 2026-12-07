@@ -219,7 +219,38 @@ def handle_event(panel, event: dict) -> None:
                 code=event.get("code"), value=event.get("value")
             )
         )
-        panel.read_settings()
+    elif kind == "response":
+        rkind = event.get("kind")
+        if rkind == "ok":
+            panel._log("ok")
+        elif rkind == "error":
+            code = event.get("code")
+            desc = event.get("description") or ""
+            alert = f"error:{code} {desc}".strip()
+            try:
+                num = int(code)
+            except (TypeError, ValueError):
+                num = None
+            if num is not None:
+                d, action = describe_error(num)
+                alert = _text("Error {code}: {description} — {action}").format(code=num, description=_gm(d), action=_gm(action))
+            panel._log(alert, kind="error")
+            panel.header.show_alert(alert)
+        elif rkind == "alarm":
+            code = event.get("code")
+            desc = event.get("description") or ""
+            alert = f"ALARM:{code} {desc}".strip()
+            try:
+                num = int(code)
+            except (TypeError, ValueError):
+                num = None
+            if num is not None:
+                d, action = describe_alarm(num)
+                alert = _text("Alarm {code}: {description} — {action}").format(code=num, description=_gm(d), action=_gm(action))
+            panel._log(alert, kind="error")
+            panel.header.show_alert(alert)
+        else:
+            panel._log(str(event))
     elif kind == "realtime":
         if event.get("command") != "status_query":
             panel._log(
