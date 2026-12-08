@@ -49,8 +49,35 @@ def send_console_command(panel) -> None:
     text = panel.console_input.text().strip()
     if not text:
         return
+    history = getattr(panel, "_console_history", None)
+    if history is None:
+        history = []
+        panel._console_history = history
+    if not history or history[-1] != text:
+        history.append(text)
+    panel._console_history_index = len(history)
     panel._bridge.submit({"cmd": "send", "params": {"line": text}})
     panel.console_input.clear()
+
+
+def console_history_up(panel) -> None:
+    history = getattr(panel, "_console_history", []) or []
+    if not history:
+        return
+    idx = getattr(panel, "_console_history_index", len(history))
+    idx = max(0, idx - 1)
+    panel._console_history_index = idx
+    panel.console_input.setText(history[idx])
+
+
+def console_history_down(panel) -> None:
+    history = getattr(panel, "_console_history", []) or []
+    if not history:
+        return
+    idx = getattr(panel, "_console_history_index", len(history))
+    idx = min(len(history), idx + 1)
+    panel._console_history_index = idx
+    panel.console_input.setText("" if idx >= len(history) else history[idx])
 
 
 def read_settings(panel) -> None:

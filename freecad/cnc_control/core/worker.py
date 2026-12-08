@@ -566,6 +566,7 @@ class Worker:
                 "state": status.state,
                 "mpos": list(status.mpos) if status.mpos is not None else None,
                 "wpos": list(status.wpos) if status.wpos is not None else None,
+                "wco": list(status.wco) if status.wco is not None else None,
                 "overrides": (
                     list(status.overrides) if status.overrides is not None else None
                 ),

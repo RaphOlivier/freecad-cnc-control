@@ -159,6 +159,13 @@ def send_mdi(panel, line: str) -> None:
     line = (line or "").strip()
     if not line:
         return
+    history = getattr(panel, "_mdi_history", None)
+    if history is None:
+        history = []
+        panel._mdi_history = history
+    if not history or history[-1] != line:
+        history.append(line)
+    panel._mdi_history_index = len(history)
     panel._bridge.submit({"cmd": "send", "params": {"line": line}})
 
 

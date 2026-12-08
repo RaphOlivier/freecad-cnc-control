@@ -74,6 +74,8 @@ def build_connection_tab(panel, layout: QtWidgets.QVBoxLayout) -> None:
     panel.machine_state_value = QtWidgets.QLabel("-", status)
     panel.mpos_value = QtWidgets.QLabel("-", status)
     panel.wpos_value = QtWidgets.QLabel("-", status)
+    panel.wco_value = QtWidgets.QLabel("-", status)
+    panel.pins_value = QtWidgets.QLabel("-", status)
     panel.overrides_value = QtWidgets.QLabel("-", status)
     panel.version_value = QtWidgets.QLabel("-", status)
     fields = [
@@ -81,6 +83,8 @@ def build_connection_tab(panel, layout: QtWidgets.QVBoxLayout) -> None:
         (_text("Machine state"), panel.machine_state_value, "machine_state_value"),
         (_text("MPos (mm)"), panel.mpos_value, "mpos_value"),
         (_text("WPos (mm)"), panel.wpos_value, "wpos_value"),
+        (_text("WCO (mm)"), panel.wco_value, "wco_value"),
+        (_text("Pins / accessories"), panel.pins_value, "pins_value"),
         (_text("Overrides F/R/S"), panel.overrides_value, "overrides_value"),
         (_text("GRBL version"), panel.version_value, "version_value"),
     ]

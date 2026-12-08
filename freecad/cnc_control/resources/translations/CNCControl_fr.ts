@@ -356,6 +356,10 @@
             <translation>Pause (! + arrêt broche)</translation>
         </message>
         <message>
+            <source>Pins / accessories</source>
+            <translation>Entrées / accessoires</translation>
+        </message>
+        <message>
             <source>Play (~)</source>
             <translation>Lecture (~)</translation>
         </message>
@@ -570,6 +574,10 @@ Avertissements : {warnings}</translation>
         <message>
             <source>Value</source>
             <translation>Valeur</translation>
+        </message>
+        <message>
+            <source>WCO (mm)</source>
+            <translation>WCO (mm)</translation>
         </message>
         <message>
             <source>WPos (mm)</source>

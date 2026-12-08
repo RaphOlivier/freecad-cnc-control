@@ -182,6 +182,24 @@ class CncControlPanel(QtWidgets.QWidget):
 
         line = self.mdi_input.text() if hasattr(self, "mdi_input") else ""
         send_mdi(self, line)
+        if hasattr(self, "mdi_input"):
+            self.mdi_input.clear()
+
+    def _mdi_history_up(self) -> None:
+        history = getattr(self, "_mdi_history", []) or []
+        if not history or not hasattr(self, "mdi_input"):
+            return
+        idx = max(0, getattr(self, "_mdi_history_index", len(history)) - 1)
+        self._mdi_history_index = idx
+        self.mdi_input.setText(history[idx])
+
+    def _mdi_history_down(self) -> None:
+        history = getattr(self, "_mdi_history", []) or []
+        if not history or not hasattr(self, "mdi_input"):
+            return
+        idx = min(len(history), getattr(self, "_mdi_history_index", len(history)) + 1)
+        self._mdi_history_index = idx
+        self.mdi_input.setText("" if idx >= len(history) else history[idx])
 
     def _on_pos_mode_toggled(self, checked: bool) -> None:
         if hasattr(self, "header") and hasattr(self.header, "pos_mode_button"):
@@ -366,6 +384,16 @@ class CncControlPanel(QtWidgets.QWidget):
         from freecad.cnc_control.gui.panel_settings import send_console_command
 
         send_console_command(self)
+
+    def _console_history_up(self) -> None:
+        from freecad.cnc_control.gui.panel_settings import console_history_up
+
+        console_history_up(self)
+
+    def _console_history_down(self) -> None:
+        from freecad.cnc_control.gui.panel_settings import console_history_down
+
+        console_history_down(self)
 
     def read_settings(self) -> None:
         from freecad.cnc_control.gui.panel_settings import read_settings

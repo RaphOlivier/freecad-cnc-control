@@ -59,6 +59,10 @@ def handle_event(panel, event: dict) -> None:
         panel.machine_state_value.setText("-")
         panel.mpos_value.setText("-")
         panel.overrides_value.setText("-")
+        if hasattr(panel, "wco_value"):
+            panel.wco_value.setText("-")
+        if hasattr(panel, "pins_value"):
+            panel.pins_value.setText("-")
         panel._set_current_line(None)
         panel._set_active_parameters(panel._live_clock.state.label())
         panel._highlight_line(None)
@@ -86,6 +90,16 @@ def handle_event(panel, event: dict) -> None:
             panel.mpos_value.setText(", ".join(f"{value:.3f}" for value in mpos))
         if hasattr(panel, "wpos_value") and wpos is not None:
             panel.wpos_value.setText(", ".join(f"{value:.3f}" for value in wpos))
+        if hasattr(panel, "wco_value"):
+            wco = event.get("wco")
+            panel.wco_value.setText(
+                ", ".join(f"{value:.3f}" for value in wco) if isinstance(wco, (list, tuple)) else "-"
+            )
+        if hasattr(panel, "pins_value"):
+            pins = event.get("pins") or ""
+            acc = event.get("accessories") or ""
+            parts = [p for p in (f"Pn:{pins}" if pins else "", f"A:{acc}" if acc else "") if p]
+            panel.pins_value.setText(" ".join(parts) if parts else "-")
         if wpos is not None and panel._overlay is not None:
             panel._overlay.set_tool_position(wpos)
         feed = event.get("feed")

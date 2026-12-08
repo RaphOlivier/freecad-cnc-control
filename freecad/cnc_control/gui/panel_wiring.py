@@ -41,9 +41,19 @@ def connect_signals(panel) -> None:
     panel.copy_all_log_button.clicked.connect(panel.copy_all_log)
     panel.console_send_button.clicked.connect(panel._send_console_command)
     panel.console_input.returnPressed.connect(panel._send_console_command)
+    from freecad.cnc_control.freecad_adapter.qt import QtCore, QtGui
+    up = QtGui.QShortcut(QtGui.QKeySequence(QtCore.Qt.Key_Up), panel.console_input)
+    up.activated.connect(panel._console_history_up)
+    down = QtGui.QShortcut(QtGui.QKeySequence(QtCore.Qt.Key_Down), panel.console_input)
+    down.activated.connect(panel._console_history_down)
     if hasattr(panel, 'mdi_send_button'):
         panel.mdi_send_button.clicked.connect(panel.send_mdi)
         panel.mdi_input.returnPressed.connect(panel.send_mdi)
+        from freecad.cnc_control.freecad_adapter.qt import QtCore, QtGui
+        mup = QtGui.QShortcut(QtGui.QKeySequence(QtCore.Qt.Key_Up), panel.mdi_input)
+        mup.activated.connect(panel._mdi_history_up)
+        mdown = QtGui.QShortcut(QtGui.QKeySequence(QtCore.Qt.Key_Down), panel.mdi_input)
+        mdown.activated.connect(panel._mdi_history_down)
     panel.developer_mode_checkbox.toggled.connect(panel._on_developer_mode_toggled)
     panel.log_list.copy_requested.connect(panel.copy_selected_log)
     panel.log_list.copy_all_requested.connect(panel.copy_all_log)
