@@ -104,7 +104,14 @@ def test_post_process_selected_job_reads_active_operations(qapp, monkeypatch):
 
     assert result is not None
     assert result.operations == ["Pocket", "Child"]
-    assert result.lines[-4:] == ["G0X1", "G1X2F100", "(OP: Child)", "G1Y3"]
+    assert result.lines[-6:] == [
+        "G0X1",
+        "G1X2F100",
+        "(OP: Child)",
+        "G1Y3",
+        "M5",
+        "M9",
+    ]
     assert all("Disabled" not in line for line in result.lines)
 
 

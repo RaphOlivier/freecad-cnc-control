@@ -178,9 +178,13 @@ def post_process(
 
     if footer:
         tail = {line.strip().upper() for line in result.lines[-6:]}
+        insert_at = len(result.lines)
+        while insert_at > 0 and result.lines[insert_at - 1].strip().upper() in {"M2", "M30"}:
+            insert_at -= 1
         if "M5" not in tail:
-            result.lines.append("M5")
-            tail = {line.strip().upper() for line in result.lines[-6:]}
+            result.lines.insert(insert_at, "M5")
+            insert_at += 1
+        tail = {line.strip().upper() for line in result.lines[-6:]}
         if "M9" not in tail:
-            result.lines.append("M9")
+            result.lines.insert(insert_at, "M9")
     return result

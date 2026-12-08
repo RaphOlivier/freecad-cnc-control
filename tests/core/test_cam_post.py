@@ -171,3 +171,9 @@ def test_footer_adds_spindle_and_coolant_stop_once():
     no_footer = post_process(operations, footer=False)
     assert "M5" not in no_footer.lines
     assert "M9" not in no_footer.lines
+
+
+def test_footer_is_inserted_before_program_end():
+    operations = [CamOperation("Cut", [CamCommand("M3", {"S": 1000}), CamCommand("M2", {})])]
+    result = post_process(operations, header=False)
+    assert result.lines[-3:] == ["M5", "M9", "M2"]
