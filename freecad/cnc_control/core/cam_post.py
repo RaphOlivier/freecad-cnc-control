@@ -119,7 +119,12 @@ def _format_parameters(parameters: Mapping[str, float], scale: float) -> str | N
     return "".join(output)
 
 
-def post_process(operations: Iterable[CamOperation], *, header: bool = True) -> PostResult:
+def post_process(
+    operations: Iterable[CamOperation],
+    *,
+    header: bool = True,
+    footer: bool = True,
+) -> PostResult:
     """Format active CAM operations as GRBL-safe G-code lines."""
     result = PostResult()
     if header:
@@ -171,4 +176,11 @@ def post_process(operations: Iterable[CamOperation], *, header: bool = True) -> 
                 continue
             result.lines.append(f"{letter}{number}{parameters}")
 
+    if footer:
+        tail = {line.strip().upper() for line in result.lines[-6:]}
+        if "M5" not in tail:
+            result.lines.append("M5")
+            tail = {line.strip().upper() for line in result.lines[-6:]}
+        if "M9" not in tail:
+            result.lines.append("M9")
     return result

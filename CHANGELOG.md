@@ -6,6 +6,7 @@ All notable changes to this project are documented here, in reverse chronologica
 
 ### Added
 - Complete French interface: 285 texts in `resources/translations/CNCControl_fr.ts` and the compiled `CNCControl_fr.qm` that FreeCAD actually loads (before, there was no `.qm` and the `.ts` covered 12 texts). GRBL error and alarm messages are translated too. `tools/update_translations.py` extracts every `_text()` / `translate()` text and the GRBL messages, keeps existing translations, marks new texts unfinished, and can build the `.qm` (`--check`, `--compile`).
+- The internal CAM post now appends a safe end-of-program footer (`M5`, `M9`) when missing, so a job that leaves spindle/coolant on does not end in that state (internal fallback post; FreeCAD-exported jobs remain controlled by the selected post processor).
 
 ### Fixed
 - The 3D path overlay rewrote the whole already-machined part of the path at every acknowledged line (cost growing with the job, so big programs slowed the interface more and more). It now appends only the newly revealed segments.

@@ -33,6 +33,8 @@ def test_operation_markers_and_motion_lines():
         "G0X1Y2",
         "G1Z-2F100",
         "M3S1000",
+        "M5",
+        "M9",
     ]
     assert result.operations == ["Roughing"]
     assert result.warnings == []
@@ -79,7 +81,8 @@ def test_unsafe_codes_are_skipped_with_warnings():
 
     result = post_process(operations)
 
-    assert result.lines[-1] == "G1X1F100"
+    assert "G1X1F100" in result.lines
+    assert result.lines[-2:] == ["M5", "M9"]
     assert len(result.warnings) == 5
     assert all("skipped" in warning for warning in result.warnings)
     assert not any("G28" in line or "G38" in line for line in result.lines)
@@ -103,7 +106,8 @@ def test_inch_values_are_converted_to_millimetres():
 
     assert "G20" not in result.lines
     assert "G1X25.4F254" in result.lines
-    assert result.lines[-1] == "G1X1"
+    assert "G1X1" in result.lines
+    assert result.lines[-2:] == ["M5", "M9"]
 
 
 def test_operation_names_are_safe_ascii_comments():
@@ -112,7 +116,8 @@ def test_operation_names_are_safe_ascii_comments():
 
     result = post_process([CamOperation("A/B: C", [])])
 
-    assert result.lines[-1] == "(OP: A/B: C)"
+    assert result.lines[-3] == "(OP: A/B: C)"
+    assert result.lines[-2:] == ["M5", "M9"]
 
 
 def test_command_from_line_parses_words_and_ignores_comments():
@@ -125,7 +130,9 @@ def test_command_from_line_parses_words_and_ignores_comments():
 def _post_lines(*commands):
     from freecad.cnc_control.core.cam_post import CamOperation, post_process
 
-    return post_process([CamOperation("t", list(commands))], header=False).lines[1:]
+    return post_process(
+        [CamOperation("t", list(commands))], header=False, footer=False
+    ).lines[1:]
 
 
 def test_numbers_never_use_exponent_notation_which_grbl_rejects():
@@ -149,3 +156,18 @@ def test_negative_zero_is_written_as_zero():
 def test_inch_values_are_still_converted_exactly():
     lines = _post_lines(CamCommand("G20", {}), CamCommand("G1", {"X": 1.0, "F": 10.0}))
     assert lines == ["G1X25.4F254"]
+
+
+def test_footer_adds_spindle_and_coolant_stop_once():
+    operations = [CamOperation("Cut", [CamCommand("M3", {"S": 1000}), CamCommand("G1", {"X": 1, "F": 100})])]
+    result = post_process(operations)
+    assert result.lines[-2:] == ["M5", "M9"]
+
+    already_safe = [CamOperation("Cut", [CamCommand("M5", {}), CamCommand("M9", {})])]
+    result2 = post_process(already_safe, header=False)
+    assert result2.lines.count("M5") == 1
+    assert result2.lines.count("M9") == 1
+
+    no_footer = post_process(operations, footer=False)
+    assert "M5" not in no_footer.lines
+    assert "M9" not in no_footer.lines
