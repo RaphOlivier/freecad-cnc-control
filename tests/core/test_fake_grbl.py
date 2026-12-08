@@ -59,7 +59,8 @@ def test_feed_hold_and_resume():
         assert client.read_line().startswith("<Hold|")
         client.write(b"~")
         client.write(b"?")
-        assert client.read_line().startswith("<Idle|")
+        # Real GRBL resumes to Run (cycle start); fake keeps this behavior.
+        assert client.read_line().startswith("<Run|")
     finally:
         stop.set()
 

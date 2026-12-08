@@ -98,7 +98,13 @@ def handle_event(panel, event: dict) -> None:
         if hasattr(panel, "pins_value"):
             pins = event.get("pins") or ""
             acc = event.get("accessories") or ""
+            buf = event.get("buffer")
+            line = event.get("line")
             parts = [p for p in (f"Pn:{pins}" if pins else "", f"A:{acc}" if acc else "") if p]
+            if isinstance(buf, (list, tuple)) and len(buf) == 2:
+                parts.append(f"Bf:{buf[0]},{buf[1]}")
+            if line is not None:
+                parts.append(f"Ln:{line}")
             panel.pins_value.setText(" ".join(parts) if parts else "-")
         if wpos is not None and panel._overlay is not None:
             panel._overlay.set_tool_position(wpos)

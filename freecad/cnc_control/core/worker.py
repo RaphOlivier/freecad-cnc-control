@@ -575,6 +575,7 @@ class Worker:
                 "pins": status.pins,
                 "accessories": status.accessories,
                 "line": status.line,
+                "buffer": list(status.buffer) if status.buffer is not None else None,
             }
         )
 

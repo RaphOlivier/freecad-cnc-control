@@ -79,6 +79,7 @@ class FakeGrbl:
         self._overrides = [100.0, 100.0, 100.0]  # feed, rapid, spindle (%)
         self.resets = 0
         self._pacing_stopped = False
+        self._hold_resume_state = "Run"
 
     # ----- test controls -------------------------------------------------
     def inject_error(self, code: int) -> None:
@@ -197,11 +198,13 @@ class FakeGrbl:
             return self._status().encode()
         if byte == ord("!"):
             if self._state in ("Run", "Jog"):
+                self._hold_resume_state = self._state
                 self._state = "Hold"
             return b""
         if byte == ord("~"):
             if self._state == "Hold":
-                self._state = "Idle"
+                self._state = getattr(self, "_hold_resume_state", "Run") or "Run"
+                self._hold_resume_state = "Run"
             return b""
         if byte == CMD_SOFT_RESET[0]:
             self._state = "Idle"
@@ -211,11 +214,13 @@ class FakeGrbl:
             self._check_mode = False
             self._overrides = [100.0, 100.0, 100.0]
             self._pacing_stopped = False
+            self._hold_resume_state = "Run"
             self.resets += 1
             return self.banner
         if byte == CMD_JOG_CANCEL[0]:
             if self._state in ("Jog", "Hold"):
                 self._state = "Idle"
+                self._hold_resume_state = "Run"
             return b""
         # Spindle stop (0x9E) - realtime, not a percentage override.
         if byte == 0x9E:
@@ -299,10 +304,11 @@ class FakeGrbl:
             if self._state == "Alarm":
                 return b"error:9\r\n"
             axis, distance, _feed = jog.groups()
-            self._state = "Jog"
             current = dict(zip("XYZ", self._mpos))
             current[axis.upper()] = current[axis.upper()] + float(distance)
             self._mpos = tuple(current[name] for name in "XYZ")
+            # Instantaneous fake motion: report Idle after jog completes.
+            self._state = "Idle"
             return b"ok\r\n"
         if text.startswith("$"):
             return b"error:3\r\n"
