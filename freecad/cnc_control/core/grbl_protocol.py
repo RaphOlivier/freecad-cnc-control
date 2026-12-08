@@ -161,6 +161,9 @@ class StatusReport:
     spindle: float | None = None
     overrides: tuple[float, float, float] | None = None  # feed, rapid, spindle (%)
     pins: str | None = None
+    accessories: str | None = None  # A: S/C/F/M (spindle CW/CCW, flood, mist)
+    line: int | None = None  # Ln:
+    buffer: tuple[int, int] | None = None  # Bf: available blocks, bytes
 
 
 @dataclass(frozen=True)
@@ -247,6 +250,19 @@ def _parse_status(inner: str) -> StatusReport:
             fields["overrides"] = tuple(float(x) for x in value.split(","))
         elif key == "Pn":
             fields["pins"] = value
+        elif key == "A":
+            fields["accessories"] = value
+        elif key == "Ln":
+            try:
+                fields["line"] = int(value)
+            except ValueError:
+                pass
+        elif key == "Bf":
+            try:
+                blocks, _, rx_bytes = value.partition(",")
+                fields["buffer"] = (int(blocks), int(rx_bytes))
+            except ValueError:
+                pass
     mpos = fields.get("mpos")
     wpos = fields.get("wpos")
     wco = fields.get("wco")
@@ -265,6 +281,9 @@ def _parse_status(inner: str) -> StatusReport:
         spindle=fields.get("spindle"),
         overrides=fields.get("overrides"),
         pins=fields.get("pins"),
+        accessories=fields.get("accessories"),
+        line=fields.get("line"),
+        buffer=fields.get("buffer"),
     )
 
 

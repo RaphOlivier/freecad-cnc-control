@@ -569,6 +569,11 @@ class Worker:
                 "overrides": (
                     list(status.overrides) if status.overrides is not None else None
                 ),
+                "feed": status.feed,
+                "spindle": status.spindle,
+                "pins": status.pins,
+                "accessories": status.accessories,
+                "line": status.line,
             }
         )
 

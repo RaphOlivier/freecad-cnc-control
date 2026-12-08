@@ -125,3 +125,15 @@ def test_parse_wcs_offset_reads_g54():
 def test_parse_gcode_state_ignores_unsupported_g59_1():
     # G59.1 is not a GRBL 1.1 WCS; it must not be mistaken for G59.
     assert gp.parse_gcode_state("G0 G59.1 G17 G21 G90 G94 M5 M9 T0 F0 S0") is None
+
+
+def test_status_accessories_line_and_buffer():
+    s = gp.parse_line("<Idle|MPos:1.000,2.000,3.000|FS:0,0|Ov:100,100,100|A:SF|Ln:12|Bf:15,127>")
+    assert s.accessories == "SF"
+    assert s.line == 12
+    assert s.buffer == (15, 127)
+
+    s2 = gp.parse_line("<Run|MPos:0,0,0|FS:100,0>")
+    assert s2.accessories is None
+    assert s2.line is None
+    assert s2.buffer is None

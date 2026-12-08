@@ -105,7 +105,12 @@ class GrblConnection:
             self._transport.write(data)
 
     def poll_status(self, timeout: float = 2.0) -> StatusReport:
-        """Send the real-time status query and parse the report."""
+        """Send the real-time status query and parse the report.
+
+        If GRBL omits WCO (it is reported intermittently), reuse the last
+        known WCO so MPos/WPos can still be derived. This matches common
+        sender behaviour (e.g. cncjs caches status fields; UGS tracks WCO).
+        """
         self._transport.write(CMD_STATUS_QUERY)
         while True:
             line = self._transport.read_line(timeout=timeout)
@@ -113,6 +118,30 @@ class GrblConnection:
                 raise ConnectionError("transport closed while waiting for status")
             parsed = parse_line(line)
             if isinstance(parsed, StatusReport):
+                if (
+                    parsed.wco is None
+                    and self.last_status is not None
+                    and self.last_status.wco is not None
+                ):
+                    mpos, wpos, wco = parsed.mpos, parsed.wpos, self.last_status.wco
+                    if mpos is not None and wpos is None:
+                        wpos = tuple(m - w for m, w in zip(mpos, wco))
+                    elif wpos is not None and mpos is None:
+                        mpos = tuple(w + wc for w, wc in zip(wpos, wco))
+                    parsed = StatusReport(
+                        state=parsed.state,
+                        sub_state=parsed.sub_state,
+                        mpos=mpos,
+                        wpos=wpos,
+                        wco=wco,
+                        feed=parsed.feed,
+                        spindle=parsed.spindle,
+                        overrides=parsed.overrides,
+                        pins=parsed.pins,
+                        accessories=parsed.accessories,
+                        line=parsed.line,
+                        buffer=parsed.buffer,
+                    )
                 self.last_status = parsed
                 return parsed
             # Skip push messages that arrive first.

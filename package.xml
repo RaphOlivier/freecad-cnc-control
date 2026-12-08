@@ -2,8 +2,8 @@
 <package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
   <name>CNC Control</name>
   <description>FreeCAD workbench to drive GRBL 1.1 controllers over serial or socket, with jog, G-code streaming, pre-job checks, 3D toolpath overlay and progress.</description>
-  <version>0.0.18</version>
-  <date>2026-11-30</date>
+  <version>0.0.19</version>
+  <date>2026-12-08</date>
   <maintainer email="rapholivier@users.noreply.github.com">Raphaël Olivier</maintainer>
   <license file="LICENSE">LGPL-2.1-or-later</license>
   <freecadmin>1.1.0</freecadmin>

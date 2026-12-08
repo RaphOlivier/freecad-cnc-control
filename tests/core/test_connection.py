@@ -129,6 +129,49 @@ def test_work_offset_comes_from_the_status_report():
         conv.cleanup()
 
 
+def test_poll_status_reuses_last_wco_when_omitted():
+    """GRBL omits WCO intermittently; keep last known WCO (cncjs/UGS behavior)."""
+
+    class ScriptedTransport:
+        def __init__(self, lines):
+            self._lines = list(lines)
+            self.written = []
+
+        def open(self):
+            return None
+
+        def close(self):
+            return None
+
+        @property
+        def is_closed(self):
+            return False
+
+        def write(self, data):
+            self.written.append(data)
+
+        def read_line(self, timeout=None):
+            if not self._lines:
+                return None
+            return self._lines.pop(0)
+
+    t = ScriptedTransport(
+        [
+            "<Idle|MPos:1.000,2.000,3.000|FS:0,0|WCO:10.000,20.000,30.000>",
+            "<Idle|MPos:5.000,6.000,7.000|FS:0,0>",
+        ]
+    )
+    connection = GrblConnection(t)
+    first = connection.poll_status()
+    assert first.wco == (10.0, 20.0, 30.0)
+    assert first.wpos == (-9.0, -18.0, -27.0)
+
+    second = connection.poll_status()
+    assert second.mpos == (5.0, 6.0, 7.0)
+    assert second.wco == (10.0, 20.0, 30.0)
+    assert second.wpos == (-5.0, -14.0, -23.0)
+
+
 def test_close():
     conv = Conversation()
     try:
