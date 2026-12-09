@@ -60,11 +60,11 @@ class HeaderWidget(QtWidgets.QWidget):
             b.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
             return b
 
-        self.play_button = mk("header_play_button", _text("Play (~)"), _text("Start/resume program or motion (~ cycle start)"))
-        self.pause_button = mk("header_pause_button", _text("Pause (! + spindle stop)"), _text("Feed hold + spindle stop"))
-        self.hold_button = mk("header_hold_button", _text("Hold (!)"), _text("Feed hold only (!)"))
-        self.spindle_stop_button = mk("header_spindle_stop_button", _text("Spindle stop (0x9E)"), _text("Stop spindle rotation only"))
-        self.stop_button = mk("header_stop_button", _text("Stop (0x18)"), _text("Stop motion + spindle + program and reset progress"))
+        self.play_button = mk("header_play_button", _text("Play"), _text("Start or resume program/motion (cycle start, ~)"))
+        self.pause_button = mk("header_pause_button", _text("Pause"), _text("Pause: feed hold + spindle stop (! + 0x9E)"))
+        self.hold_button = mk("header_hold_button", _text("Hold"), _text("Feed hold only (!)"))
+        self.spindle_stop_button = mk("header_spindle_stop_button", _text("Spindle stop"), _text("Stop spindle rotation only (0x9E)"))
+        self.stop_button = mk("header_stop_button", _text("Stop"), _text("Stop motion + spindle + program and soft reset progress (0x18)"))
         for b in (self.play_button, self.pause_button, self.hold_button, self.spindle_stop_button, self.stop_button):
             state_row.addWidget(b)
         layout.addLayout(state_row)

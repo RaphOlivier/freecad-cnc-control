@@ -40,12 +40,16 @@
             <translation>Contrôle CNC</translation>
         </message>
         <message>
-            <source>Cancel active jog</source>
-            <translation>Annuler le déplacement manuel en cours</translation>
+            <source>Cancel active jog (0x85)</source>
+            <translation>Annuler le déplacement en cours (0x85)</translation>
         </message>
         <message>
             <source>Clean G-code before sending</source>
             <translation>Nettoyer le G-code avant l'envoi</translation>
+        </message>
+        <message>
+            <source>Clear alarm lock ($X)</source>
+            <translation>Lever le verrou d'alarme ($X)</translation>
         </message>
         <message>
             <source>Code</source>
@@ -156,10 +160,6 @@
             <translation>Avance (mm/min)</translation>
         </message>
         <message>
-            <source>Feed hold + spindle stop</source>
-            <translation>Pause d'avance + arrêt broche</translation>
-        </message>
-        <message>
             <source>Feed hold only (!)</source>
             <translation>Pause d'avance seule (!)</translation>
         </message>
@@ -208,16 +208,16 @@
             <translation>Version de GRBL</translation>
         </message>
         <message>
-            <source>Go to XY zero (G90 G0 X0 Y0)</source>
-            <translation>Aller au zéro XY (G90 G0 X0 Y0)</translation>
+            <source>Go XY zero</source>
+            <translation>Aller au zéro XY</translation>
         </message>
         <message>
-            <source>Hold (!)</source>
-            <translation>Pause (!)</translation>
+            <source>Hold</source>
+            <translation>Pause</translation>
         </message>
         <message>
-            <source>Home ($H)</source>
-            <translation>Prise d'origine ($H)</translation>
+            <source>Home</source>
+            <translation>Origine</translation>
         </message>
         <message>
             <source>Homing / Unlock / Zero</source>
@@ -248,8 +248,8 @@
             <translation>Job en cours</translation>
         </message>
         <message>
-            <source>Jog cancel (0x85)</source>
-            <translation>Annuler le déplacement (0x85)</translation>
+            <source>Jog cancel</source>
+            <translation>Annuler le déplacement</translation>
         </message>
         <message>
             <source>Jog disabled while a program is running</source>
@@ -352,16 +352,20 @@
             <translation>Superposition du parcours indisponible</translation>
         </message>
         <message>
-            <source>Pause (! + spindle stop)</source>
-            <translation>Pause (! + arrêt broche)</translation>
+            <source>Pause</source>
+            <translation>Pause</translation>
+        </message>
+        <message>
+            <source>Pause: feed hold + spindle stop (! + 0x9E)</source>
+            <translation>Pause : arrêt d'avance + arrêt broche (! + 0x9E)</translation>
         </message>
         <message>
             <source>Pins / accessories</source>
             <translation>Entrées / accessoires</translation>
         </message>
         <message>
-            <source>Play (~)</source>
-            <translation>Lecture (~)</translation>
+            <source>Play</source>
+            <translation>Lecture</translation>
         </message>
         <message>
             <source>Port</source>
@@ -428,6 +432,10 @@
             <translation>Temps réel : {command}</translation>
         </message>
         <message>
+            <source>Run homing cycle ($H)</source>
+            <translation>Lancer le cycle de prise d'origine ($H)</translation>
+        </message>
+        <message>
             <source>Run mode</source>
             <translation>Mode d'exécution</translation>
         </message>
@@ -476,6 +484,22 @@ Avertissements : {warnings}</translation>
             <translation>Série</translation>
         </message>
         <message>
+            <source>Set work X zero (G10 L20 P0 X0)</source>
+            <translation>Définir le zéro pièce X (G10 L20 P0 X0)</translation>
+        </message>
+        <message>
+            <source>Set work XYZ zero (G10 L20 P0 X0 Y0 Z0)</source>
+            <translation>Définir le zéro pièce XYZ (G10 L20 P0 X0 Y0 Z0)</translation>
+        </message>
+        <message>
+            <source>Set work Y zero (G10 L20 P0 Y0)</source>
+            <translation>Définir le zéro pièce Y (G10 L20 P0 Y0)</translation>
+        </message>
+        <message>
+            <source>Set work Z zero (G10 L20 P0 Z0)</source>
+            <translation>Définir le zéro pièce Z (G10 L20 P0 Z0)</translation>
+        </message>
+        <message>
             <source>Socket</source>
             <translation>Socket</translation>
         </message>
@@ -492,8 +516,8 @@ Avertissements : {warnings}</translation>
             <translation>Source : {source}</translation>
         </message>
         <message>
-            <source>Spindle stop (0x9E)</source>
-            <translation>Arrêt broche (0x9E)</translation>
+            <source>Spindle stop</source>
+            <translation>Arrêt broche</translation>
         </message>
         <message>
             <source>Start confirmed (on Start job)</source>
@@ -504,8 +528,8 @@ Avertissements : {warnings}</translation>
             <translation>Démarrer le job (envoi)</translation>
         </message>
         <message>
-            <source>Start/resume program or motion (~ cycle start)</source>
-            <translation>Démarrer/reprendre le programme ou le mouvement (~ cycle start)</translation>
+            <source>Start or resume program/motion (cycle start, ~)</source>
+            <translation>Démarrer ou reprendre le programme/mouvement (cycle start, ~)</translation>
         </message>
         <message>
             <source>Status</source>
@@ -516,20 +540,20 @@ Avertissements : {warnings}</translation>
             <translation>Pas (mm)</translation>
         </message>
         <message>
-            <source>Stop (0x18)</source>
-            <translation>Arrêt (0x18)</translation>
+            <source>Stop</source>
+            <translation>Arrêt</translation>
         </message>
         <message>
             <source>Stop (0x18): motion/spindle/program stopped, progress reset</source>
             <translation>Arrêt (0x18) : mouvement, broche et programme arrêtés, progression remise à zéro</translation>
         </message>
         <message>
-            <source>Stop motion + spindle + program and reset progress</source>
-            <translation>Arrête le mouvement, la broche et le programme, et remet la progression à zéro</translation>
+            <source>Stop motion + spindle + program and soft reset progress (0x18)</source>
+            <translation>Arrêter mouvement + broche + programme et réinitialiser la progression (0x18)</translation>
         </message>
         <message>
-            <source>Stop spindle rotation only</source>
-            <translation>Arrête seulement la rotation de la broche</translation>
+            <source>Stop spindle rotation only (0x9E)</source>
+            <translation>Arrêter uniquement la rotation de la broche (0x9E)</translation>
         </message>
         <message>
             <source>Stream cancelled: {reason}</source>
@@ -560,16 +584,16 @@ Avertissements : {warnings}</translation>
             <translation>Type de liaison</translation>
         </message>
         <message>
-            <source>Unlock ($X)</source>
-            <translation>Déverrouiller ($X)</translation>
+            <source>Unlock</source>
+            <translation>Déverrouiller</translation>
         </message>
         <message>
             <source>Use Jog tab buttons; each click sends one $J step. No motion while program runs.</source>
             <translation>Utilisez les boutons de l'onglet de déplacement ; chaque clic envoie un pas $J. Aucun mouvement pendant l'exécution d'un programme.</translation>
         </message>
         <message>
-            <source>User-initiated move</source>
-            <translation>Déplacement demandé par l'utilisateur</translation>
+            <source>User-initiated rapid move to work XY zero (G90 G0 X0 Y0)</source>
+            <translation>Déplacement rapide demandé par l'utilisateur vers le zéro pièce XY (G90 G0 X0 Y0)</translation>
         </message>
         <message>
             <source>Value</source>
@@ -592,20 +616,20 @@ Avertissements : {warnings}</translation>
             <translation>Écrit ${code}={value}</translation>
         </message>
         <message>
-            <source>Zero X (G10 L20 P0 X0)</source>
-            <translation>Zéro X (G10 L20 P0 X0)</translation>
+            <source>Zero X</source>
+            <translation>Zéro X</translation>
         </message>
         <message>
-            <source>Zero XYZ (G10 L20 P0 X0 Y0 Z0)</source>
-            <translation>Zéro XYZ (G10 L20 P0 X0 Y0 Z0)</translation>
+            <source>Zero XYZ</source>
+            <translation>Zéro XYZ</translation>
         </message>
         <message>
-            <source>Zero Y (G10 L20 P0 Y0)</source>
-            <translation>Zéro Y (G10 L20 P0 Y0)</translation>
+            <source>Zero Y</source>
+            <translation>Zéro Y</translation>
         </message>
         <message>
-            <source>Zero Z (G10 L20 P0 Z0)</source>
-            <translation>Zéro Z (G10 L20 P0 Z0)</translation>
+            <source>Zero Z</source>
+            <translation>Zéro Z</translation>
         </message>
         <message>
             <source>disconnected</source>

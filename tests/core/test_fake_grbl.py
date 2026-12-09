@@ -59,7 +59,7 @@ def test_feed_hold_and_resume():
         assert client.read_line().startswith("<Hold|")
         client.write(b"~")
         client.write(b"?")
-        # Real GRBL resumes to Run (cycle start); fake keeps this behavior.
+        # Real GRBL resumes to Run (cycle start).
         assert client.read_line().startswith("<Run|")
     finally:
         stop.set()
@@ -157,7 +157,8 @@ def test_check_mode():
         client.write_line("G0 X1000")
         assert client.read_line() == "ok"
         client.write(b"?")
-        assert client.read_line().startswith("<Idle|")  # no motion in check mode
+        # Check mode reports Check state and does not move.
+        assert client.read_line().startswith("<Check|")
     finally:
         stop.set()
 

@@ -285,6 +285,9 @@ class FakeGrbl:
         if text == "$":
             return (HELP_LINE + "\r\nok\r\n").encode()
         if text == "$H":
+            if self._state == "Alarm":
+                return b"error:9\r\n"
+            # Instant fake homing completes immediately.
             self._state = "Idle"
             self._pacing_stopped = False
             return b"ok\r\n"
@@ -298,6 +301,10 @@ class FakeGrbl:
                 self._fail_check_mode_off = False
                 return b"error:20\r\n"
             self._check_mode = not self._check_mode
+            if self._check_mode:
+                self._state = "Check"
+            else:
+                self._state = "Idle"
             return b"ok\r\n"
         jog = _JOG_RE.fullmatch(text.strip())
         if jog is not None:
